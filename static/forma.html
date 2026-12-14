@@ -1,0 +1,31 @@
+<!doctype html><meta charset=utf-8>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf8f4;color:#25231f;font:18px Arial}header,footer,main{display:flex;align-items:center;justify-content:space-between}
+header{padding:24px 48px;border-bottom:1px solid #dedbd5}b{font-size:26px;letter-spacing:-1.3px}small,footer{color:#736f66;font-size:16px}section{padding:35px 48px}h1{font:normal 42px Georgia;margin:0 0 25px;letter-spacing:-1.5px}
+button{padding:0;background:none;color:inherit;border:none;font:21px Arial;text-align:left;cursor:pointer}svg,.tile{width:272px;height:245px;display:block;border-radius:10px;margin-bottom:14px}
+.tile{display:grid;place-items:center;background:#ede8df;font-size:75px}footer{margin-top:28px}i{display:inline-block;width:32px;height:4px;margin-left:5px;background:#dedbd5}i.on{background:#333}
+</style>
+<header><b>◒ Forma</b><small>Poster studio</small></header>
+<section><h1></h1><main></main><footer></footer></section>
+<script>
+const picks=[], labels=[['Orbit','Bloom','Tide'],['Serif','Mono','Sans'],['Square','Portrait','Landscape']]
+const art=[
+'<rect width="272" height="245" fill="#ff6738"/><circle cx="136" cy="122" r="91" fill="#ffe29c"/>'+Array.from({length:11},(_,i)=>'<ellipse cx="136" cy="122" rx="123" ry="'+(12+i*7)+'" transform="rotate(-38 136 122)" fill="none" stroke="#351e22" stroke-width="2"/>').join(''),
+'<rect width="272" height="245" fill="#381b47"/>'+Array.from({length:14},(_,i)=>'<ellipse cx="136" cy="58" rx="23" ry="70" transform="rotate('+i*360/14+' 136 122)" fill="#f7abd3"/>').join('')+'<circle cx="136" cy="122" r="34" fill="#ff642d"/>',
+'<rect width="272" height="245" fill="#b8e8ea"/><circle cx="180" cy="74" r="43" fill="#fff8dc"/>'+Array.from({length:20},(_,i)=>'<path d="M-10 '+(64+i*9)+' q80 '+(95-i*8)+' 156 35 t156 0 v200 h-312Z" fill="#2545b8" stroke="#86dbf5" stroke-width="2"/>').join('')]
+function draw(){
+ const n=picks.length
+ document.querySelector('h1').textContent=['Choose artwork','Choose a typeface','Choose a format','Design ready'][n]
+ const main=document.querySelector('main')
+ main.replaceChildren()
+ const svg=i=>'<svg viewBox="0 0 272 245">'+art[i]+'</svg>'
+ if(n===3)main.innerHTML=svg(labels[0].indexOf(picks[0]))
+ else labels[n].forEach((s,i)=>{
+ const b=document.createElement('button')
+ b.innerHTML=(n===0?svg(i):n===1?'<div class="tile" style="font-family:'+['serif','monospace','sans-serif'][i]+'">Aa</div>':'<div class="tile"><span style="background:#373635;width:'+ [110,90,150][i]+'px;height:'+ [110,150,90][i]+'px"></span></div>')+'<span>'+s+'</span>'
+ b.onclick=()=>{picks.push(s);draw()};main.append(b)
+ })
+ document.querySelector('footer').innerHTML='<span>'+(picks.join(' &nbsp; / &nbsp; ')||'New design')+'</span><div>'+[0,1,2].map(i=>'<i class="'+(i<=n?'on':'')+'"></i>').join('')+'</div>'
+}
+draw()
+</script>

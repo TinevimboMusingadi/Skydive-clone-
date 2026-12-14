@@ -1,0 +1,147 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
+<title>Relay • Computer use lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101113;color:#f3f4f5;font:14px Arial,sans-serif;--muted:#a2a6af;--line:#303238;--mint:#79efbd;color-scheme:dark}
+header,.row,.bar,.controls,.metric,.entry{display:flex;align-items:center;gap:12px}
+header{height:74px;border-bottom:1px solid var(--line);padding:0 max(5vw,(100vw - 1240px)/2);font-weight:bold;font-size:23px;letter-spacing:-.8px}
+.logo{transform:skew(-27deg);background:var(--mint);width:8px;height:23px;box-shadow:11px 0 var(--mint);margin:0 14px 0 5px}
+header small{border-left:1px solid #404248;padding-left:20px;margin-left:8px;font:14px Arial;letter-spacing:0;color:var(--muted)}
+#status{margin-left:auto;font:13px Arial;letter-spacing:0;color:#d9dbdf}#status:before,#phase:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#ecb96e;margin-right:8px}
+#status.live:before,#phase:before{background:var(--mint)}
+main{max-width:1240px;width:90%;margin:38px auto}
+h1{font-size:34px;letter-spacing:-1.3px;margin:0}p{color:var(--muted);line-height:1.5;margin:8px 0 0}
+.row,.bar,.metric{justify-content:space-between}
+button,select{font:inherit;color:inherit;border:1px solid #393c41;border-radius:8px;padding:12px;background:#202226;cursor:pointer}
+button:hover,select:hover{border-color:#83878d}button:disabled,select:disabled{opacity:.6;cursor:default}
+.tabs{display:flex;padding:4px;background:#1b1d20;border:1px solid var(--line);border-radius:11px}
+.tabs button{background:none;color:var(--muted);border:0;padding:9px 16px;display:flex;align-items:center;gap:8px}
+.tabs .chosen{color:white;background:#383b41;box-shadow:0 1px 3px #0004}
+svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.6;fill:none}
+.controls{margin:28px 0 22px;align-items:end;gap:16px}
+label{display:grid;gap:9px;color:#b6b9c1;font-size:13px}select{font-size:15px;color:#fafafa;width:100%;height:46px}
+label:first-child{flex:1}label:nth-child(2){width:20%}
+#go{background:var(--mint);color:#10221b;border:none;font-weight:bold;min-width:154px;height:46px;font-size:15px}
+#go:hover{background:#9dfbd4}
+.grid{display:grid;grid-template-columns:2.15fr 1fr;gap:20px}
+article,aside{background:#191b1e;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.bar{padding:0 20px;height:56px;border-bottom:1px solid var(--line);font-weight:600;font-size:15px}
+small,#phase,time,.num{font:12px monospace;color:var(--muted)}
+#frame{padding:24px;background:radial-gradient(#383a41 1px,transparent 1px) 0 0/14px 14px,#202226}
+.window{overflow:hidden;border-radius:10px;box-shadow:0 8px 24px #0005}
+.chrome{padding:10px 14px;background:#e8e7e4;color:#646467;text-align:center;font:12px monospace;position:relative}
+.chrome:before{content:'● ● ●';position:absolute;left:14px;color:#aaa9a7}img{display:block;width:100%;aspect-ratio:12/7}
+aside{display:flex;flex-direction:column}
+.metric{padding:20px;align-items:start;border-bottom:1px solid var(--line);color:var(--muted);font-size:13px}
+strong{display:block;font:26px monospace;letter-spacing:-1px;color:white;margin-top:9px}
+.entry{padding:18px 0;margin:0 20px;border-bottom:1px solid var(--line)}
+.num{border-radius:50%;border:1px solid #44474e;width:27px;height:27px;display:grid;place-items:center}
+.pass .num{color:var(--mint);background:#203a31;border-color:#315043}
+time{margin-left:auto}em{font:12px Arial;color:var(--muted);display:block;margin-top:5px}
+#note{margin:auto 0 0;padding:20px;font-size:13px}
+section{margin-top:22px}h2{font-size:18px;letter-spacing:-.3px}
+#clear{font-size:13px;background:none;border:0;color:var(--muted)}
+.history{display:grid;grid-template-columns:1fr 2fr 1fr 1fr 1fr;gap:8px;padding:14px 0;border-top:1px solid var(--line)}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.controls,.row{flex-wrap:wrap}label:first-child{flex:auto;width:100%}label:nth-child(2){width:auto;flex:1}main{margin:24px auto}}
+@media(max-width:560px){header small{display:none}#frame{padding:10px}#go{width:100%}.history{font-size:12px;grid-template-columns:repeat(2,1fr)}h1{font-size:29px}.bar{height:48px}}
+</style>
+<header><div class=logo></div>Relay<small>Computer use lab</small><span id=status>Connecting</span></header>
+<main>
+<div class=row><div><h1>Agent playground</h1><p>Compare Gemini Computer Use with a Decisions shortcut.</p></div>
+<div class=tabs><button class=chosen data-env=browser><svg viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 7H18"/></svg>Browser</button><button data-env=desktop><svg viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="11" rx="2"/><path d="M10 14V17M6 17H14"/></svg>Desktop</button></div></div>
+<div class=controls>
+<label>Task<select id=task></select></label>
+<label>Strategy<select id=mode><option>Hybrid</option><option>Computer Use</option></select></label>
+<label>Min. confidence<select id=gate><option>0.90</option><option>0.95</option><option>0.80</option><option>0.70</option></select></label>
+<button id=go disabled>▶︎ &nbsp; Run task</button></div>
+<div class=grid>
+<article><div class=bar>Live viewport <small>960 × 560</small></div><div id=frame><div class=window><div class=chrome id=url>forma.test</div><img id=screenShot src=/browser.png alt="Current test app screen"></div></div></article>
+<aside><div class=bar>Execution trace <span id=phase aria-live=polite>Ready</span></div>
+<div class=metric><div>Elapsed time<strong id=total>—</strong></div><div>Steps<strong id=count>0 / 3</strong></div></div>
+<div id=trace></div><p id=note></p></aside>
+</div>
+<section><div class=row><h2>Run history</h2><button id=clear>Clear history</button></div><div id=runs><p>Completed runs will appear here.</p></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+let env='browser',config,token,stopped
+function reset(){
+ $('screenShot').src='/'+env+'.png'
+ $('url').textContent=env==='browser'?'forma.test':'Forma · Linux'
+ $('total').textContent='—'
+ $('count').textContent='0 / 3'
+ $('phase').textContent='Ready'
+ $('gate').disabled=!config.live||$('mode').value!=='Hybrid'
+ $('note').textContent=!config.live?'Scripted clicks run in real apps with a 450 ms pause per step. Gemini latency is unavailable.':$('mode').value==='Hybrid'?'Decisions picks a visible control. Uncertain choices go to Computer Use.':'Computer Use receives a screenshot for every step.'
+ $('trace').replaceChildren()
+ config.tasks[$('task').value].forEach((s,i)=>{
+  const row=document.createElement('div')
+  row.className='entry'
+  row.innerHTML='<span class=num>'+(i+1)+'</span><div>Select '+s+'<em>Pending</em></div><time>—</time>'
+  $('trace').append(row)
+ })
+}
+async function init(){
+ config=await (await fetch('/config')).json()
+ $('status').textContent=config.live?'Gemini configured':'Scripted demo'
+ if(config.live)$('status').className='live'
+ else {$('mode').replaceChildren(new Option('Scripted'));$('mode').disabled=true}
+ config.tasks.forEach((t,i)=>$('task').add(new Option(t.join('  →  '),i)))
+ document.querySelectorAll('[data-env]').forEach(b=>b.onclick=()=>{
+  document.querySelector('.chosen').classList.remove('chosen');b.classList.add('chosen')
+  env=b.dataset.env;reset()
+ })
+ $('task').onchange=$('mode').onchange=$('gate').onchange=reset
+ $('go').disabled=false;reset()
+}
+$('clear').onclick=()=>$('runs').innerHTML='<p>Completed runs will appear here.</p>'
+$('go').onclick=async()=>{
+ if(token){
+  stopped=true;$('go').disabled=true;$('phase').textContent='Stopping'
+  await fetch('/stop',{method:'POST',headers:{'X-Relay':'1'},body:JSON.stringify({token})})
+  return
+ }
+ reset();token=crypto.randomUUID();stopped=false
+ const inputs=[...document.querySelectorAll('select:not(:disabled),[data-env]')]
+ inputs.forEach(el=>el.disabled=true)
+ $('go').textContent='■  Stop';$('phase').textContent='Running'
+ const mode=config.live?$('mode').value:'Hybrid'
+ let index=0,buffer='',finished=false
+ try{
+  const res=await fetch('/run',{method:'POST',headers:{'X-Relay':'1'},body:JSON.stringify({token,env,mode,task:Number($('task').value),threshold:$('gate').value})})
+  if(!res.ok)throw Error(res.status===409?'Another task is running.':'Could not start task.')
+  const reader=res.body.pipeThrough(new TextDecoderStream()).getReader()
+  while(true){
+   const {done,value}=await reader.read()
+   if(done)break
+   buffer+=value
+   const lines=buffer.split('\n');buffer=lines.pop()
+   for(const line of lines){
+    const step=JSON.parse(line)
+    if(step.error)throw Error(step.error)
+    $('screenShot').src='data:image/png;base64,'+step.image
+    const row=$('trace').children[index++]
+    row.querySelector('em').textContent=step.route+(step.fallback?' · fallback':'')
+    if(step.fallback)$('note').textContent=step.fallback+' → Computer Use'
+    row.querySelector('time').textContent=Math.round(step.ms)+' ms'
+    if(step.ok){row.classList.add('pass');row.firstChild.textContent='✓'}
+    else $('note').textContent='Unexpected selection: '+step.selected
+    $('count').textContent=index+' / 3'
+    $('total').textContent=(step.total/1000).toFixed(2)+' s'
+    if(step.done){
+     finished=true
+     $('phase').textContent=step.ok?'Complete':'Failed'
+     $('runs').querySelector('p')?.remove()
+     const r=document.createElement('div');r.className='history'
+     for(const v of [env,$('task').selectedOptions[0].text,$('mode').value+(config.live&&mode==='Hybrid'?' '+$('gate').value:''),$('phase').textContent,$('total').textContent]){
+      const span=document.createElement('span');span.textContent=v;r.append(span)
+     }
+     $('runs').prepend(r)
+    }
+   }
+  }
+  if(!finished)$('phase').textContent=stopped?'Stopped':'Interrupted'
+ }catch(e){$('phase').textContent='Error';$('note').textContent=e.message}
+ finally{token=null;inputs.forEach(el=>el.disabled=false);$('go').disabled=false;$('go').textContent='▶︎  Run task'}
+}
+init()
+</script></html>

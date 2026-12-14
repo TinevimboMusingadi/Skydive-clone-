@@ -1,0 +1,7 @@
+__pycache__/
+.env*
+*.jsonl
+.venv/
+
+.ruff_cache/
+*.zip
