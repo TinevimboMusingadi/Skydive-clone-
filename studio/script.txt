@@ -1,0 +1,30 @@
+photo|Open the photo. I want to plan a shot of that cabin by the lake.|I'll use the photo viewer and draw on a separate layer.
+cabin|Circle the cabin for me, and put a label somewhere it won't cover the roof.|The line ends at the roof. The original photograph stays untouched.
+mountain|Point to the mountain. Can you mark the ridge above the clouds?|Look at the contrast between the dark rocks and the pale sky.
+reflection|Show me the reflection. Trace where the trees meet the water.|The shoreline separates the forest from its reflection.
+zoom|Zoom in on the cabin. I want to see what the porch looks like.|Here's a closer view of the building and the edge of the dock.
+clear|Clear the drawing and show me the whole photograph again.|All the marks are gone. The source file is still intact.
+calendar|Open the calendar and give me a moment to check the month.|I'll keep the month visible while we plan the shoot.
+next|Next month, please. Highlight the first Friday on the calendar.|January first falls on a Friday. I'll mark that square.
+weekend|Mark the weekend right after that Friday. Label both dates together.|That's Saturday the second and Sunday the third of January.
+notes|Open notes. Write a location scouting checklist for that weekend.|I'm typing into Mousepad. You can edit the checklist afterward.
+append|Append two more things. Bring a tripod and check the weather before leaving.|I've added the equipment and weather checks to the list.
+save|Save the checklist, then show me where it is in the file manager.|I'll check the text on disk before I show you the file.
+video|Play the video. Let's use the flower clip to test interruptions.|Watch the petals as the flower opens. You can interrupt playback.
+pause|Pause right there. I want to study the flower without the frame moving.|Playback is paused. I'll leave this frame on the screen.
+outline|Outline the flower. Find the red part and draw around it.|I'm using the red pixels in the paused frame to place the outline.
+resume|Resume playback, and clear those marks so I can see the movement.|I've removed the drawing and sent the play command.
+freeze|Freeze it again. Can you find the flower at its new size?|I'll measure the red area again using this frame.
+compare|Compare those two frames. Show the earlier outline against this one.|The dashed line shows the first measurement. The solid line shows the second.
+inkscape|Open Inkscape. Let's draw a mountain badge from scratch with the pen tool.|I'll use real pointer clicks to place the corners of the shapes.
+peak|Draw the main peak. Make it tall, with a wide base.|The three points form a closed path that you can edit.
+second|Add a second smaller peak to the right with a different color.|The overlap gives the mountain range a little depth.
+snow|Draw a snow cap on the taller mountain. Give it a jagged lower edge.|Each bend is a separate node on the white path.
+sun|Add a sun above the slope. Use a warm color so it stands out.|I'll switch to the ellipse tool and drag out a circle.
+label|Label the main parts of the design, and point to the tools you used.|The labels sit above Inkscape. They aren't part of the artwork.
+target|Start the target test. I want to see how fast you can react to a moving dot.|This is a local color tracker. It reads the desktop pixels directly.
+slow|Slow the clicks down so I can follow the pointer across the screen.|I'll limit the click rate and leave a trail between hits.
+fast|Go fast again. Remove the delay and keep counting the misses.|Each click needs a fresh position. Repeated clicks can hurt accuracy.
+stop|Stop the test and show me the final hit count and reaction times.|The timer includes screen updates and input delivery on this virtual display.
+chart|Open the chart. Show me where the slowest reactions happened.|Each point is one hit. The taller marks show longer intervals.
+summary|Summarize the results. Is that how fast you can do any computer task?|No. This measures one color on a local screen. Understanding an unfamiliar app takes longer.
