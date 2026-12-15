@@ -22,7 +22,8 @@ from runner import decide  # noqa: E402 - Codex's Decisions shortcut, used uncha
 
 BASE = "https://generativelanguage.googleapis.com/"
 API = BASE + "v1beta/interactions"
-MAX_FAST = 12  # Decisions clicks before handing over to Computer Use
+MAX_FAST = 12
+STUCK_TURNS = 4  # consecutive turns with an unchanged screen before giving up  # Decisions clicks before handing over to Computer Use
 MODEL = "gemini-3.5-flash-lite"  # fastest computer-use model; FAST/SMART modes override
 MODELS = {"fast": ("gemini-3.5-flash-lite", "minimal"), "smart": ("gemini-4-hydrogen", "low")}
 CAPTURE = {"fast": (1024, 60), "smart": (1280, 68)}  # light JPEGs; too small costs extra turns
@@ -96,7 +97,9 @@ OVERLAY_PROMPT = (
     "{\"kind\":\"box\",\"x\":left,\"y\":top,\"w\":width,\"h\":height,\"color\":\"mint|gold|pink|blue\"}, "
     "{\"kind\":\"stroke\",\"points\":[[x1,y1],[x2,y2],...],\"color\":\"mint|gold|pink|blue\"}. "
     "Place label tags slightly away from the target so the arrow points cleanly to (tx,ty) without covering it. "
-    "Use concise UPPERCASE text for tags (e.g. 'CABIN', 'RIDGE', 'SAVE'). Output valid JSON only."
+    "Use concise UPPERCASE text for tags (e.g. 'CABIN', 'RIDGE', 'SAVE'). "
+    "If what the user asked for is not visible in the screenshot, return an empty 'shapes' array "
+    "and say in 'reply' that you can't see it. Output valid JSON only."
 )
 OVERLAY_COLORS = {"mint", "gold", "pink", "blue", "white"}
 CLEAR_OVERLAY_RE = re.compile(
@@ -507,6 +510,7 @@ class Agent:
             raise Stopped()
 
     last_capture_ms = 0
+    last_data = None
 
     def image(self):
         t = time.perf_counter()
@@ -516,8 +520,8 @@ class Agent:
         except TypeError:
             raw = self.screen.capture()
         self.last_capture_ms = round((time.perf_counter() - t) * 1000)
-        return {"type": "image", "mime_type": "image/jpeg",
-                "data": base64.b64encode(raw).decode()}
+        self.last_data = base64.b64encode(raw).decode()
+        return {"type": "image", "mime_type": "image/jpeg", "data": self.last_data}
 
     def execute(self, call):
         raw_name, args = call.get("name"), dict(call.get("arguments") or {})
@@ -594,7 +598,7 @@ class Agent:
                 interaction = None
         if interaction is None:
             interaction = self.request([{"type": "text", "text": prompt}, self.image()])
-        turns = 0
+        turns, unchanged, last_shot = 0, 0, self.last_data
         while True:
             self.check()
             todo = calls(interaction)
@@ -611,9 +615,20 @@ class Agent:
                 results.append((call, self.execute(call)))
             self.check()
             shot = self.image()
+            # Cheap stuck detector: identical pixels give identical JPEG bytes.
+            same = shot["data"] == last_shot and not any(
+                ALIASES.get(c.get("name"), c.get("name")) in ("wait", "take_screenshot") for c, _ in results)
+            last_shot, unchanged = shot["data"], (unchanged + 1 if same else 0)
+            if unchanged >= STUCK_TURNS:
+                raise ValueError("Stuck: the screen stopped changing, so I stopped. "
+                                 "The page may not have loaded or the target isn't there.")
             payload = []
             for i, (call, result) in enumerate(results):
-                content = [{"type": "text", "text": json.dumps(result or {"status": "ok"})}]
+                note = dict(result or {"status": "ok"})
+                if same:
+                    note["screen_changed"] = False
+                    note["note"] = "The screen did not change after this action. Try something different or report that it can't be done."
+                content = [{"type": "text", "text": json.dumps(note)}]
                 if i == len(results) - 1:
                     content.append(shot)
                 payload.append({"type": "function_result", "name": call["name"],

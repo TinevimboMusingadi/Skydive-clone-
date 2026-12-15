@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 
@@ -31,6 +32,22 @@ WIN_APPS = {
     "code": "code",
     "vscode": "code",
     "vs code": "code",
+}
+
+LINUX_APPS = {
+    "terminal": ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"],
+    "files": ["nautilus", "dolphin", "thunar", "pcmanfm"],
+    "file explorer": ["nautilus", "dolphin", "thunar", "pcmanfm"],
+    "explorer": ["nautilus", "dolphin", "thunar", "pcmanfm"],
+    "calculator": ["gnome-calculator", "kcalc", "galculator", "xcalc"],
+    "calc": ["gnome-calculator", "kcalc", "galculator", "xcalc"],
+    "chrome": ["google-chrome", "chromium", "chromium-browser"],
+    "google chrome": ["google-chrome", "chromium", "chromium-browser"],
+    "edge": ["microsoft-edge"],
+    "microsoft edge": ["microsoft-edge"],
+    "code": ["code"], "vscode": ["code"], "vs code": ["code"],
+    "notepad": ["gedit", "gnome-text-editor", "kate", "mousepad"],
+    "settings": ["gnome-control-center", "systemsettings"],
 }
 
 KEYS = {
@@ -180,11 +197,11 @@ class DesktopScreen:
         elif name == "go_forward":
             self._combo(["cmd", "]"] if sys.platform == "darwin" else ["alt", "right"])
         elif name == "open_web_browser":
-            webbrowser.open("https://www.google.com")
+            self._browse("https://www.google.com")
         elif name == "navigate":
             url = str(args.get("url", "")).strip()
             if url.startswith(("https://", "http://")):
-                webbrowser.open(url)
+                self._browse(url)
         elif name == "open_app":
             app_name = str(args.get("app_name") or args.get("name") or args.get("app") or "").strip()
             if app_name:
@@ -200,7 +217,28 @@ class DesktopScreen:
         for k in reversed(keys):
             self.kb.release(k)
 
+    @staticmethod
+    def _browse(url):
+        """webbrowser.open can block until the browser exits (e.g. a $BROWSER command line)."""
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+        time.sleep(0.3)
+
     def _open_app(self, app_name):
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-a", app_name])
+            return
+        if sys.platform.startswith("linux"):
+            import shutil
+            low = app_name.lower()
+            for exe in LINUX_APPS.get(low, []) + [low, low.replace(" ", "-")]:
+                path = shutil.which(exe)
+                if path:
+                    subprocess.Popen([path], start_new_session=True,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return
+            if shutil.which("gtk-launch"):
+                subprocess.Popen(["gtk-launch", low], start_new_session=True)
+            return
         if sys.platform == "win32":
             target = WIN_APPS.get(app_name.lower())
             if target:

@@ -166,6 +166,10 @@ function setRunning(on) {
   if (running === on) return;
   running = on;
   const stop = () => { toAgent({ cmd: "stop" }); clearOverlay(); };
+  // While the agent drives the mouse, the bar must never swallow its clicks: it turns
+  // click-through and dims (Esc / Ctrl+Shift+X still stop the run).
+  bar?.setIgnoreMouseEvents(on, { forward: true });
+  bar?.setOpacity(on ? 0.6 : 1);
   if (on) {
     bar?.blur();
     showLayer();
@@ -213,6 +217,8 @@ function createBar() {
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
   });
   bar.setAlwaysOnTop(true, "floating");
+  // Keep the bar out of the agent's screenshots so it never covers what the model sees.
+  if (process.platform !== "linux") bar.setContentProtection(true);
   bar.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   // On Windows, setBackgroundMaterial("acrylic") paints a square backdrop outside rounded corners;
   // keep true per-pixel transparency on Windows and use native vibrancy on macOS.

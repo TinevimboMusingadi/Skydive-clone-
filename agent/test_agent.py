@@ -267,3 +267,19 @@ class SpeculativeStart(TestCase):
         agent.run("do something visual")
         self.assertEqual(len(bodies), 1)  # the raced request was used, not repeated
         self.assertEqual(events[-1]["type"], "done")
+
+
+class StuckDetection(TestCase):
+    def test_unchanged_screen_is_reported_then_stops(self):
+        screen, events, bodies = FakeScreen(), [], []  # FakeScreen always returns the same image
+
+        def post(body):
+            bodies.append(body)
+            return {"id": f"i{len(bodies)}", "steps": [call("scroll", f"c{len(bodies)}", x=1, y=1, direction="down")]}
+
+        agent = Agent("k", screen, events.append, post=post)
+        with self.assertRaisesRegex(ValueError, "Stuck"):
+            agent.run("scroll to the comments")
+        first_result = bodies[1]["input"][0]["result"][0]["text"]
+        self.assertIn('"screen_changed": false', first_result)
+        self.assertLessEqual(len(bodies), 5)
