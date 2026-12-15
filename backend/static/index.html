@@ -1,0 +1,44 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Relay · Talk to your computer. It does the rest.</title>
+<meta name=description content="Relay is a voice-first glass overlay that sees your screen and uses your computer for you. Free for Windows, macOS and Linux.">
+<link rel=icon href=/static/icon.svg><link rel=stylesheet href=/static/site.css>
+<nav class=glass><a class=logo href=/><i></i>Relay</a>
+ <div class=links><a href=#how>How it works</a><a href=#features>Features</a><a href=#faq>FAQ</a></div>
+ <a class="btn small" href=/login id=signin>Sign in</a></nav>
+<main>
+<div class=hero>
+ <span class="pill glass"><b>New</b> Voice-first computer use · Windows · macOS · Linux</span>
+ <h1>Talk to your computer.<br><em>It does the rest.</em></h1>
+ <p class=lead>Relay floats over every app as a small glass bar. Say what you want. Relay sees your screen, moves the mouse, types and clicks, and tells you when it’s done.</p>
+ <div class=cta><a class="btn go" id=dl href=/download/windows>Download for Windows</a><a class=btn href=/login>Create free account</a></div>
+ <p class=os>Also for <a href=/download/mac>macOS</a> · <a href=/download/windows>Windows</a> · <a href=/download/linux>Linux</a> · <a href=https://github.com/TinevimboMusingadi/Skydive-clone-/releases>all releases</a></p>
+ <div class="shot glass"><img src=/static/hero.png alt="Relay's glass bar and overlay controlling an app on the desktop"></div>
+</div>
+<section id=how><h2>Up and running in a minute</h2><p class=sub>No setup wizard, no subscription. Bring your own free Gemini key and go.</p>
+ <div class=steps>
+  <div class="card glass"><h3>Download &amp; sign in</h3><p>Install Relay, press <b>Sign in</b> and finish in your browser with Google or email.</p></div>
+  <div class="card glass"><h3>Add your Gemini key</h3><p>Paste a free key from Google AI Studio. It’s encrypted in your OS keychain and never sent to us.</p></div>
+  <div class="card glass"><h3>Just ask</h3><p>Press <b>Ctrl/⌘ + Shift + Space</b> from any app and talk, or press <b>T</b> to type.</p></div>
+ </div></section>
+<section id=features><h2>Built to be fast</h2><p class=sub>Relay streams your voice to Gemini Live, then drives the desktop with Gemini computer use. You see every move.</p>
+ <div class=grid>
+  <div class="card glass"><div class=ic>🎙️</div><h3>Voice, live</h3><p>Natural back-and-forth with barge-in. Interrupt any time, like talking to a person.</p></div>
+  <div class="card glass"><div class=ic>🖱️</div><h3>Whole-desktop control</h3><p>Clicks, typing, shortcuts, scrolling and drag-and-drop in any app, not just a browser.</p></div>
+  <div class="card glass"><div class=ic>✨</div><h3>See what it does</h3><p>A glowing overlay shows the cursor, each click and a live caption of the current step.</p></div>
+  <div class="card glass"><div class=ic>⚡</div><h3>Fast &amp; Smart modes</h3><p>Fast mode uses Gemini Flash-Lite for snappy steps. Smart mode brings Gemini 4 for harder tasks.</p></div>
+  <div class="card glass"><div class=ic>🎬</div><h3>Record runs</h3><p>Turn on recording and every task is saved as a video, overlay included.</p></div>
+  <div class="card glass"><div class=ic>🛑</div><h3>Stop instantly</h3><p>Press <b>Esc</b> or <b>Ctrl/⌘ + Shift + X</b> and Relay lets go of the mouse at once.</p></div>
+ </div></section>
+<section id=faq class=faq><h2>FAQ</h2>
+ <details class=glass><summary>Is it free?</summary><p>Yes. Relay is free. Gemini usage is billed to your own Google AI Studio key, which has a free tier.</p></details>
+ <details class=glass><summary>What do you see of my screen?</summary><p>Nothing. Screenshots and audio go straight from your computer to Google’s Gemini API with your key. Our server only handles your sign-in and downloads.</p></details>
+ <details class=glass><summary>Windows says “Windows protected your PC”, or macOS won’t open it</summary><p>The early builds aren’t code-signed yet. On Windows click <b>More info → Run anyway</b>. On macOS right-click Relay → <b>Open</b>, then allow Screen Recording, Microphone and Accessibility in System Settings → Privacy &amp; Security so Relay can see and control the screen.</p></details>
+ <details class=glass><summary>Can it break things?</summary><p>Relay acts quickly and only when you ask. Gemini itself pauses for your OK on high-stakes steps like payments or sending messages, and you can stop it any time with Esc.</p></details>
+</section>
+</main>
+<footer><span>© Relay</span><span><a href=https://github.com/TinevimboMusingadi/Skydive-clone->GitHub</a></span></footer>
+<script>
+const ua=navigator.userAgent,os=/Mac/.test(ua)?['mac','macOS']:/Linux|X11/.test(ua)&&!/Android/.test(ua)?['linux','Linux']:['windows','Windows']
+const dl=document.getElementById('dl');dl.href='/download/'+os[0];dl.textContent='Download for '+os[1]
+</script>
+</html>

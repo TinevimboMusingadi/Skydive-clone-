@@ -5,6 +5,9 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
@@ -20,24 +23,38 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Freeze the Python server
+      - name: Freeze the Python agent and Lab server
         shell: bash
         run: |
-          python -m pip install -r requirements.txt pyinstaller
+          python -m pip install -r requirements.txt -r agent/requirements.txt pyinstaller
+          SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
+          python -m PyInstaller --noconfirm --onefile --name relay-agent \
+            --distpath dist-agent --paths agent --hidden-import pynput.keyboard._win32 \
+            --hidden-import pynput.mouse._win32 --hidden-import pynput.keyboard._darwin \
+            --hidden-import pynput.mouse._darwin --hidden-import pynput.keyboard._xorg \
+            --hidden-import pynput.mouse._xorg agent/relay_agent.py
           python -m PyInstaller --noconfirm --onefile --name relay-server \
-            --distpath dist-server --add-data "static${PATH_SEP:-:}static" \
+            --distpath dist-server --add-data "static${SEP}static" \
             --collect-all playwright server.py
+      - name: Package the Electron app
+        working-directory: app
         env:
-          PATH_SEP: ${{ runner.os == 'Windows' && ';' || ':' }}
-      - name: Package the Electron shell
-        working-directory: desktop
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: |
-          npm install
+          npm ci
           npx electron-builder --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: relay-${{ matrix.os }}
           path: |
-            desktop/dist/*.exe
-            desktop/dist/*.dmg
-            desktop/dist/*.AppImage
+            app/dist/*.exe
+            app/dist/*.dmg
+            app/dist/*.AppImage
+      - name: Attach to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            app/dist/*.exe
+            app/dist/*.dmg
+            app/dist/*.AppImage

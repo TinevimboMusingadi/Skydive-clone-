@@ -1,0 +1,58 @@
+{
+  "name": "relay-desktop",
+  "productName": "Relay",
+  "version": "0.1.0",
+  "description": "Relay: a voice-first glass overlay that uses your computer for you",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "dev.relay.desktop",
+    "productName": "Relay",
+    "files": [
+      "main.js",
+      "preload.js",
+      "bar.html",
+      "screen.html"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist-server",
+        "to": "server"
+      },
+      {
+        "from": "../dist-agent",
+        "to": "agent"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.developer-tools",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Relay listens when you press the mic so you can talk to it.",
+        "NSAppleEventsUsageDescription": "Relay controls apps on your behalf."
+      }
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Development"
+    },
+    "artifactName": "Relay-${version}-${os}-${arch}.${ext}"
+  }
+}

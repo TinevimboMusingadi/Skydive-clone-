@@ -1,0 +1,70 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Sign in · Relay</title><link rel=icon href=/static/icon.svg><link rel=stylesheet href=/static/site.css>
+<style>
+.wrap{min-height:100vh;display:grid;place-items:center;padding:30px}
+.box{width:min(420px,92vw);border-radius:28px;padding:34px 30px}
+.box .logo{justify-content:center;margin-bottom:6px}
+.box h1{font-size:28px;letter-spacing:-.8px;margin:14px 0 6px;text-align:center}
+.box .sub{text-align:center;margin:0 auto 24px;font-size:15px}
+.google{width:100%;background:#fff;color:#1f1f1f;border-color:#fff}
+.google:hover{background:#eef0f3}
+.or{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:13px;margin:20px 0}.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
+input{width:100%;height:48px;border-radius:14px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:#fff;padding:0 16px;font:15px inherit;margin-bottom:10px;outline:none}
+input:focus{border-color:rgba(121,239,189,.7)}
+.row{display:flex;gap:10px}.row .btn{flex:1}
+.msg{min-height:22px;margin-top:14px;text-align:center;font-size:14px;color:var(--muted)}.msg.err{color:#ff9d93}
+.link{background:none;border:0;color:var(--muted);font:13px inherit;cursor:pointer;text-decoration:underline;margin-top:6px}
+.done{display:none;text-align:center}.signed .form{display:none}.signed .done{display:block}
+</style>
+<div class=wrap><div class="box glass">
+ <a class=logo href=/><i></i>Relay</a>
+ <div class=form>
+  <h1 id=title>Sign in to Relay</h1><p class=sub id=subtitle>Use the same account on every computer.</p>
+  <button class="btn google" id=google><svg width=18 height=18 viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continue with Google</button>
+  <div class=or>or with email</div>
+  <input id=email type=email placeholder="you@example.com" autocomplete=email>
+  <input id=password type=password placeholder="Password (6+ characters)" autocomplete=current-password>
+  <div class=row><button class="btn go" id=signin>Sign in</button><button class=btn id=signup>Create account</button></div>
+  <div style=text-align:center><button class=link id=reset>Forgot password?</button></div>
+ </div>
+ <div class=done><h1>You’re signed in</h1><p class=sub id=donetext>Download Relay and sign in from the app.</p>
+  <div class=row><a class="btn go" href=/#how>Download Relay</a><button class=btn id=out>Sign out</button></div></div>
+ <p class=msg id=msg></p>
+</div></div>
+<form id=handoff method=post style=display:none><input name=state><input name=refresh_token><input name=email><input name=name><input name=photo></form>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.10.0/firebase-auth-compat.js"></script>
+<script>
+const $=id=>document.getElementById(id)
+const params=new URLSearchParams(location.search)
+const redirect=params.get('redirect'),state=params.get('state')
+const desktop=/^http:\/\/127\.0\.0\.1:\d{2,5}\/cb$/.test(redirect||'')&&/^[0-9a-f]{16,64}$/.test(state||'')
+if(desktop){$('title').textContent='Sign in to the Relay app';$('subtitle').textContent='Finish here and you’ll be sent straight back to the app.'}
+firebase.initializeApp({apiKey:'{{apiKey}}',authDomain:'{{authDomain}}',projectId:'{{projectId}}',appId:'{{appId}}'})
+const auth=firebase.auth()
+function say(t,err){$('msg').textContent=t;$('msg').className='msg'+(err?' err':'')}
+function nice(e){return({'auth/invalid-credential':'Wrong email or password.','auth/email-already-in-use':'That email already has an account. Sign in instead.','auth/weak-password':'Use at least 6 characters.','auth/invalid-email':'That email looks wrong.','auth/popup-closed-by-user':'Sign-in window closed.','auth/too-many-requests':'Too many tries. Wait a minute.'}[e.code]||e.message)}
+function handoff(user){
+  // Only ever posts to the local Relay app on this computer (checked above and by the server).
+  const f=$('handoff');f.action=redirect
+  f.state.value=state;f.refresh_token.value=user.refreshToken
+  f.email.value=user.email||'';f.name.value=user.displayName||'';f.photo.value=user.photoURL||''
+  say('Handing off to the Relay app…');f.submit()
+}
+async function after(user){
+  if(desktop)return handoff(user)
+  document.querySelector('.box').classList.add('signed')
+  $('donetext').textContent='Signed in as '+(user.email||user.displayName)+'. Download Relay and press “Sign in to start” in the app.'
+  say('')
+}
+let acted=false
+auth.onAuthStateChanged(u=>{if(u&&(acted||!desktop))after(u)})
+const act=fn=>async()=>{acted=true;say('Working…');try{await fn()}catch(e){acted=false;say(nice(e),true)}}
+$('google').onclick=act(()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()))
+$('signin').onclick=act(()=>auth.signInWithEmailAndPassword($('email').value.trim(),$('password').value))
+$('signup').onclick=act(()=>auth.createUserWithEmailAndPassword($('email').value.trim(),$('password').value))
+$('reset').onclick=async()=>{try{await auth.sendPasswordResetEmail($('email').value.trim());say('Reset email sent.')}catch(e){say(nice(e),true)}}
+$('password').onkeydown=e=>{if(e.key==='Enter')$('signin').click()}
+$('out').onclick=async()=>{await auth.signOut();document.querySelector('.box').classList.remove('signed');say('Signed out.')}
+</script>
+</html>

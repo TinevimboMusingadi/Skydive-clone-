@@ -6,8 +6,9 @@ __pycache__/
 .ruff_cache/
 *.zip
 dist-server/
-desktop/dist/
-desktop/node_modules/
+app/dist/
+app/node_modules/
 dock/node_modules/
 dock/dist/
 dock/output/
+dist-agent/

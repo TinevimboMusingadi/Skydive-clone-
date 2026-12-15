@@ -26,7 +26,7 @@ RULES = """You are Relay, a compact Excalidraw assistant. Interpret the user's l
 Output ONE JSON object with action, transcript (exact request), reply (short and friendly, under 70 characters), title, labels (array of strings), index (1-based box number), color.
 Allowed actions:
 clarify if subject is unspecified; ask what to draw. Do not draw without a subject.
-flow creates three horizontal boxes on a blank canvas. Put diagram heading in title, and three brief verb phrases in labels. Preserve requested titles and labels verbatim throughout, including pronouns. Do not include arrows until asked.
+flow creates three horizontal boxes on a blank canvas. Put diagram heading in title, and three brief verb phrases in labels. Preserve requested titles and labels verbatim throughout, including pronouns. Write labels and titles in Title Case (Listen, Decide, Act) unless the user spelled them otherwise. Do not include arrows until asked.
 connect links the first three boxes with arrows.
 branch adds a lower box. index identifies the parent, labels[0] is the new box name and title is a short condition.
 edit changes one box. index 1,2,3 are the main row from left to right (last step = 3); 4 is the branch. labels[0] contains replacement text. color is blue/purple/green/orange/pink.
@@ -46,6 +46,10 @@ def gemini(parts, voice=False):
     r.raise_for_status()
     return r.json()['candidates'][0]['content']['parts'][0]
 
+def cap(text):
+    """Speech transcripts often come back lowercase; box labels read better capitalized."""
+    return text[:1].upper()+text[1:] if text[:1].islower() else text
+
 def normalize(p):
     if isinstance(p,list) and len(p)==1:p=p[0]
     if not isinstance(p,dict) or p.get('action') not in ACTIONS:
@@ -54,7 +58,7 @@ def normalize(p):
     if not isinstance(labels,list):raise ValueError('Expected a list of box labels.')
     return dict(action=p['action'],reply=str(p.get('reply') or 'Done')[:130],
         transcript=str(p.get('transcript') or '')[:400],title=str(p.get('title') or '')[:44],
-        labels=[str(item)[:64] for item in labels[:3]],index=int(p.get('index') or 1),
+        labels=[cap(str(item))[:64] for item in labels[:3]],index=int(p.get('index') or 1),
         color=p.get('color') or 'green',id=secrets.token_hex(8))
 
 def plan(text='',wav=None):

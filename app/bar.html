@@ -1,0 +1,227 @@
+<!doctype html><html lang=en><meta charset=utf-8>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'unsafe-inline'; media-src blob: mediastream:; worker-src blob:">
+<title>Relay</title>
+<style>
+*{box-sizing:border-box;margin:0}
+:root{--mint:#79efbd;--muted:rgba(255,255,255,.64);--line:rgba(255,255,255,.16);color-scheme:dark}
+html,body{height:100%;background:transparent;overflow:hidden;font:14px/1.35 -apple-system,"Segoe UI",Inter,Arial,sans-serif;color:#f6f7fb;user-select:none}
+body{display:flex;flex-direction:column;justify-content:flex-end;padding:8px 12px 12px}
+.glass{position:relative;border-radius:30px;isolation:isolate;
+ background:linear-gradient(135deg,rgba(255,255,255,.2),rgba(255,255,255,.06) 55%,rgba(255,255,255,.12)),rgba(16,18,30,.58);
+ backdrop-filter:blur(28px) saturate(190%);-webkit-backdrop-filter:blur(28px) saturate(190%);
+ border:1px solid rgba(255,255,255,.28);
+ box-shadow:inset 0 1px 1px rgba(255,255,255,.6),inset 0 -10px 22px rgba(255,255,255,.04),0 18px 48px rgba(0,0,0,.45)}
+.glass:before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
+ background:radial-gradient(120% 140% at 12% -20%,rgba(255,255,255,.28),transparent 45%),radial-gradient(80% 120% at 100% 120%,rgba(121,239,189,.18),transparent 55%)}
+#bar{height:84px;display:flex;align-items:center;gap:14px;padding:0 14px 0 20px;-webkit-app-region:drag}
+#bar button,#bar input{-webkit-app-region:no-drag}
+.wave{display:flex;gap:4px;align-items:center;height:40px;width:42px}
+.wave i{display:block;width:4px;height:6px;border-radius:4px;background:var(--mint);box-shadow:0 0 10px rgba(121,239,189,.6);transition:height .08s}
+.mid{flex:1;min-width:0}
+.top{display:flex;gap:8px;align-items:center;font-size:11px;letter-spacing:.08em;font-weight:700}
+.top b{color:var(--mint)}#state{color:var(--muted)}
+#mode{margin-left:4px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);font-size:10px;letter-spacing:.06em}
+#line{margin-top:5px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#entry{display:none;width:100%;margin-top:4px;height:34px;border-radius:12px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.25);color:#fff;font:15px inherit;padding:0 12px;outline:none}
+.typing #line{display:none}.typing #entry{display:block}
+.icon{width:40px;height:40px;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--muted);font:600 17px inherit;display:grid;place-items:center;cursor:pointer;transition:.18s}
+.icon:hover{background:rgba(255,255,255,.12);border-color:var(--line);color:#fff}
+#mic{width:58px;height:58px;border-radius:50%;border:1px solid rgba(255,255,255,.75);cursor:pointer;display:grid;place-items:center;
+ background:linear-gradient(180deg,#b5ffe0,#5fe3a8);box-shadow:inset 0 1px 2px #fff,0 8px 26px rgba(121,239,189,.45);transition:transform .15s,background .2s}
+#mic:active{transform:scale(.93)}#mic svg{width:24px;height:24px;stroke:#08241a;stroke-width:2.2;fill:none;stroke-linecap:round}
+.live #mic{background:linear-gradient(180deg,#ffc1ba,#ff7d70);box-shadow:inset 0 1px 2px #fff,0 0 0 8px rgba(255,125,112,.18),0 8px 26px rgba(255,125,112,.5);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{box-shadow:inset 0 1px 2px #fff,0 0 0 14px rgba(255,125,112,.06),0 8px 26px rgba(255,125,112,.5)}}
+.busy #mic{background:linear-gradient(180deg,#fff,#d8dbe6)}
+#mic .stopsq{display:none}.busy #mic .stopsq{display:block}.busy #mic .micg{display:none}
+#signin{display:none;-webkit-app-region:no-drag;height:44px;padding:0 20px;border-radius:99px;border:1px solid rgba(255,255,255,.75);font-weight:700;cursor:pointer;background:linear-gradient(180deg,#b5ffe0,#5fe3a8);color:#08241a}
+.guest #signin{display:block}.guest #mic,.guest #t{display:none}
+#panel{display:none;margin-bottom:10px;height:296px;padding:18px 20px;flex-direction:column;gap:12px;overflow:hidden}
+.open #panel{display:flex}
+.tabs{position:relative;display:flex;padding:4px;border-radius:99px;border:1px solid var(--line);background:rgba(0,0,0,.18);align-self:flex-start}
+.tabs button{position:relative;z-index:1;border:0;background:none;color:var(--muted);font:600 13px inherit;padding:7px 16px;border-radius:99px;cursor:pointer}
+.tabs .on{color:#fff}
+.thumb{position:absolute;top:4px;bottom:4px;border-radius:99px;background:linear-gradient(160deg,rgba(255,255,255,.45),rgba(255,255,255,.12));border:1px solid rgba(255,255,255,.5);box-shadow:inset 0 1px 1px #fff,0 4px 14px rgba(0,0,0,.3);transition:left .45s cubic-bezier(.34,1.45,.5,1),width .45s cubic-bezier(.34,1.45,.5,1)}
+.view{display:none;flex:1;overflow:auto;flex-direction:column;gap:10px}.view.on{display:flex}
+.row{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.row small{color:var(--mint);font:700 10px ui-monospace,Consolas,monospace;letter-spacing:.06em;width:92px;flex:none;text-transform:uppercase}
+.row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row time{color:var(--muted);font:11px ui-monospace,Consolas,monospace}
+label{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);font-size:13px}
+.field{display:flex;gap:8px;flex:1;max-width:430px}
+input[type=password],input[type=text].f{flex:1;height:36px;border-radius:11px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:#fff;padding:0 12px;font:13px inherit;outline:none}
+.btn{height:36px;padding:0 14px;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.1);color:#fff;font:600 13px inherit;cursor:pointer}
+.btn:hover{background:rgba(255,255,255,.18)}.btn.go{background:linear-gradient(180deg,#b5ffe0,#5fe3a8);color:#08241a;border-color:rgba(255,255,255,.7)}
+.seg{display:flex;padding:3px;border-radius:99px;border:1px solid var(--line);background:rgba(0,0,0,.2)}
+.seg button{border:0;background:none;color:var(--muted);font:600 12px inherit;padding:6px 12px;border-radius:99px;cursor:pointer}
+.seg .on{background:rgba(255,255,255,.22);color:#fff;box-shadow:inset 0 1px 1px rgba(255,255,255,.6)}
+.hint{color:var(--muted);font-size:12px}a{color:var(--mint)}
+.confirm{display:none;gap:8px}.asking .confirm{display:flex}.asking #t,.asking #menu{display:none}
+::-webkit-scrollbar{width:8px}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.2);border-radius:9px}
+</style>
+<body>
+<div id=panel class=glass>
+  <div class=tabs><span class=thumb></span><button class=on data-v=activity>Activity</button><button data-v=settings>Settings</button><button data-v=account>Account</button></div>
+  <div class="view on" id=activity><p class=hint id=empty>Say or type what you want done. Relay works in any app.</p></div>
+  <div class=view id=settings>
+    <label>Gemini API key<span class=field><input id=key type=password placeholder="Paste your key (stays on this computer)"><button class="btn go" id=savekey>Save</button></span></label>
+    <p class=hint>Get a free key at <a href=# data-href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a>. It is encrypted with your OS keychain and only sent to Google.</p>
+    <label>Speed<span class=seg id=speed><button data-m=fast>Fast</button><button data-m=smart>Smart</button></span></label>
+    <label>Record runs to video<span class=seg id=rec><button data-r=0>Off</button><button data-r=1>On</button></span></label>
+    <label>Lab<span><button class=btn id=labbtn>Open Relay Lab</button></span></label>
+    <p class=hint id=keys></p>
+  </div>
+  <div class=view id=account><p id=who class=hint></p><div><button class=btn id=signout>Sign out</button></div></div>
+</div>
+<div id=bar class=glass>
+  <div class=wave id=wave><i></i><i></i><i></i><i></i><i></i></div>
+  <div class=mid>
+    <div class=top><b>RELAY</b><span id=state>· Ready</span><span id=mode>FAST</span></div>
+    <div id=line>Ask me to do anything on your screen.</div>
+    <input id=entry placeholder="Type a request and press Enter" autocomplete=off>
+  </div>
+  <div class=confirm><button class="btn go" id=allow>Allow</button><button class=btn id=deny>Stop</button></div>
+  <button class=icon id=t title="Type (T)">T</button>
+  <button class=icon id=menu title="Activity and settings">☰</button>
+  <button class=icon id=x title="Hide">×</button>
+  <button id=signin>Sign in to start</button>
+  <button id=mic title="Talk (Ctrl+Shift+Space)"><svg viewBox="0 0 24 24"><g class=micg><rect x=9 y=3 width=6 height=11 rx=3 /><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></g><rect class=stopsq x=7 y=7 width=10 height=10 rx=2 fill=#08241a stroke=none /></svg></button>
+</div>
+<script>
+const $=id=>document.getElementById(id), body=document.body
+let st={},voiceOn=false,busy=false,recordOn=false,level=0
+const history=[]
+function status(s,line){$('state').textContent='· '+s;if(line!=null)$('line').textContent=line}
+function log(kind,text){
+  history.unshift([kind,text,new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'})])
+  $('empty')?.remove()
+  const r=document.createElement('div');r.className='row'
+  for(const [tag,v] of [['small',kind],['span',text],['time',history[0][2]]]){const e=document.createElement(tag);e.textContent=v;r.append(e)}
+  $('activity').prepend(r)
+  while($('activity').children.length>40)$('activity').lastChild.remove()
+}
+async function refresh(){
+  st=await relay.state()
+  body.classList.toggle('guest',!st.signedIn)
+  $('mode').textContent=st.mode.toUpperCase()
+  document.querySelectorAll('#speed button').forEach(b=>b.classList.toggle('on',b.dataset.m===st.mode))
+  document.querySelectorAll('#rec button').forEach(b=>b.classList.toggle('on',(b.dataset.r==='1')===recordOn))
+  const a=st.account||{}
+  $('who').textContent=st.signedIn?('Signed in'+(a.email?' as '+a.email:'')+'.'):'Not signed in.'
+  const mod=st.platform==='darwin'?'⌘':'Ctrl'
+  $('keys').textContent=`${mod}+Shift+Space talks from any app · Esc or ${mod}+Shift+X stops the agent.`
+  if(!st.signedIn)status('Welcome','Sign in to start using Relay.')
+  else if(!st.hasKey)status('Setup','Open ☰ → Settings and add your Gemini key.')
+}
+// ---------- panel ----------
+function setPanel(open){body.classList.toggle('open',open);relay.panel(open);if(open)moveThumb()}
+function moveThumb(){const on=document.querySelector('.tabs .on'),t=document.querySelector('.thumb');t.style.left=on.offsetLeft+'px';t.style.width=on.offsetWidth+'px'}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tabs button,.view').forEach(e=>e.classList.remove('on'))
+  b.classList.add('on');$(b.dataset.v).classList.add('on');moveThumb()
+})
+$('menu').onclick=()=>setPanel(!body.classList.contains('open'))
+$('x').onclick=()=>relay.hide()
+$('labbtn').onclick=()=>relay.lab()
+document.querySelectorAll('[data-href]').forEach(a=>a.onclick=e=>{e.preventDefault();relay.open(a.dataset.href)})
+$('savekey').onclick=async()=>{const v=$('key').value.trim();if(!v)return;await relay.setKey(v);$('key').value='';log('settings','Gemini key saved');refresh()}
+document.querySelectorAll('#speed button').forEach(b=>b.onclick=async()=>{await relay.setMode(b.dataset.m);log('settings',b.dataset.m==='fast'?'Fast mode':'Smart mode');refresh()})
+document.querySelectorAll('#rec button').forEach(b=>b.onclick=()=>{recordOn=b.dataset.r==='1';refresh()})
+$('signin').onclick=async()=>{status('Signing in','Finish signing in in your browser…');const ok=await relay.signIn();if(!ok)status('Welcome','Sign-in did not finish. Try again.');refresh()}
+$('signout').onclick=async()=>{await relay.signOut();refresh()}
+relay.onAccount(()=>{refresh();status('Ready','Signed in. Ask me to do anything on your screen.')})
+// ---------- typing ----------
+function startTyping(){if(!st.signedIn)return;body.classList.add('typing');$('entry').focus()}
+$('t').onclick=startTyping
+$('entry').onkeydown=e=>{
+  if(e.key==='Escape'){body.classList.remove('typing');$('entry').value=''}
+  if(e.key==='Enter'){const v=$('entry').value.trim();body.classList.remove('typing');$('entry').value='';if(v)ask(v)}
+}
+addEventListener('keydown',e=>{if(e.key.toLowerCase()==='t'&&document.activeElement!==$('entry')&&document.activeElement?.tagName!=='INPUT'){e.preventDefault();startTyping()}})
+function ask(text){
+  if(!st.hasKey){status('Setup','Add your Gemini key in ☰ → Settings first.');setPanel(true);return}
+  log('you',text)
+  if(voiceOn)relay.say(text);else relay.run(text)
+}
+// ---------- voice: mic in (16 kHz PCM16) ----------
+let micCtx,micStream,worklet
+const workletCode=`class P extends AudioWorkletProcessor{constructor(){super();this.b=[]}process(i){const c=i[0][0];if(c){this.b.push(...c);if(this.b.length>=1600){this.port.postMessage(new Float32Array(this.b));this.b=[]}}return true}}registerProcessor('p',P)`
+function b64(buf){let s='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(s)}
+async function micOn(){
+  micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})
+  micCtx=new AudioContext({sampleRate:16000})
+  await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([workletCode],{type:'text/javascript'})))
+  worklet=new AudioWorkletNode(micCtx,'p')
+  worklet.port.onmessage=e=>{
+    const f=e.data,pcm=new Int16Array(f.length);let peak=0
+    for(let i=0;i<f.length;i++){const v=Math.max(-1,Math.min(1,f[i]));pcm[i]=v*32767;peak=Math.max(peak,Math.abs(v))}
+    level=Math.max(level,peak);relay.audio(b64(pcm.buffer))
+  }
+  micCtx.createMediaStreamSource(micStream).connect(worklet)
+}
+function micOff(){micStream?.getTracks().forEach(t=>t.stop());micCtx?.close();micCtx=micStream=worklet=null}
+// ---------- voice: speech out (24 kHz PCM16) ----------
+let outCtx,nextAt=0;const playing=new Set()
+function play(data){
+  outCtx??=new AudioContext({sampleRate:24000})
+  const raw=atob(data),pcm=new Int16Array(raw.length/2)
+  for(let i=0;i<pcm.length;i++){const v=raw.charCodeAt(2*i)|(raw.charCodeAt(2*i+1)<<8);pcm[i]=v>32767?v-65536:v}
+  const buf=outCtx.createBuffer(1,pcm.length,24000),ch=buf.getChannelData(0)
+  let peak=0;for(let i=0;i<pcm.length;i++){ch[i]=pcm[i]/32768;peak=Math.max(peak,Math.abs(ch[i]))}
+  level=Math.max(level,peak)
+  const src=outCtx.createBufferSource();src.buffer=buf;src.connect(outCtx.destination)
+  nextAt=Math.max(nextAt,outCtx.currentTime+.03);src.start(nextAt);nextAt+=buf.duration
+  playing.add(src);src.onended=()=>playing.delete(src)
+}
+function hush(){for(const s of playing)try{s.stop()}catch{};playing.clear();nextAt=0}
+async function toggleVoice(){
+  if(!st.signedIn)return
+  if(busy&&!voiceOn){relay.stop();return}
+  if(!st.hasKey){status('Setup','Add your Gemini key in ☰ → Settings first.');setPanel(true);return}
+  voiceOn=!voiceOn;body.classList.toggle('live',voiceOn)
+  if(voiceOn){
+    status('Connecting','Opening voice…');relay.voice(true)
+    try{await micOn()}catch(e){voiceOn=false;body.classList.remove('live');relay.voice(false);status('No microphone','Allow microphone access, or press T to type.')}
+  }else{micOff();hush();relay.voice(false);status('Ready','Voice off.')}
+}
+$('mic').onclick=toggleVoice
+relay.onHotkey(()=>{if(!voiceOn)toggleVoice()})
+// ---------- recording ----------
+let recorder,chunks=[]
+async function recStart(){
+  try{
+    const id=await relay.recordSource()
+    const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{mandatory:{chromeMediaSource:'desktop',chromeMediaSourceId:id,maxFrameRate:30}}})
+    chunks=[];recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp9'})
+    recorder.ondataavailable=e=>e.data.size&&chunks.push(e.data)
+    recorder.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());const file=await relay.recordSave(await new Blob(chunks).arrayBuffer());if(file)log('video',file)}
+    recorder.start(1000)
+  }catch(e){log('video','Recording unavailable: '+e.message)}
+}
+function recStop(){if(recorder&&recorder.state!=='inactive')recorder.stop();recorder=null}
+// ---------- agent events ----------
+relay.onAgent(e=>{
+  switch(e.type){
+    case 'ready':refresh();break
+    case 'start':busy=true;body.classList.add('busy');status('Working',e.goal);if(recordOn)recStart();break
+    case 'action':status('Working',(e.intent||e.name)+(e.text?` “${e.text}”`:''));log(e.name,e.intent||e.text||'');break
+    case 'done':busy=false;body.classList.remove('busy');status(voiceOn?'Listening':'Done',e.text+`  ·  ${(e.ms/1000).toFixed(1)} s`);log('done',e.text);recStop();break
+    case 'stopped':busy=false;body.classList.remove('busy','asking');status('Stopped','Stopped. Your turn.');log('stop','Stopped by you');recStop();break
+    case 'error':busy=false;body.classList.remove('busy','asking');status('Error',e.text);log('error',e.text);recStop();break
+    case 'confirm':body.classList.add('asking');status('Confirm',e.text||'Gemini wants your OK for this step.');break
+    case 'voice':if(e.state==='listening')status('Listening','Go ahead, I’m listening.');if(e.state==='off'&&voiceOn){voiceOn=false;body.classList.remove('live');micOff()}break
+    case 'transcript':if(e.who==='user')status('Listening',e.text);else status('Speaking',e.text);break
+    case 'audio':play(e.data);break
+    case 'interrupted':hush();break
+  }
+})
+$('allow').onclick=()=>{body.classList.remove('asking');relay.confirm(true)}
+$('deny').onclick=()=>{body.classList.remove('asking');relay.confirm(false)}
+// ---------- waveform ----------
+const bars=[...document.querySelectorAll('.wave i')]
+;(function tick(t){
+  const active=voiceOn||busy
+  bars.forEach((b,i)=>{const h=active?6+Math.min(30,level*60+8*Math.abs(Math.sin(t/140+i*1.3))):6;b.style.height=h+'px'})
+  level*=.85;requestAnimationFrame(tick)
+})(0)
+refresh()
+</script>
+</body></html>
