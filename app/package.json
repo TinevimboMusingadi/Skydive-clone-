@@ -19,7 +19,8 @@
       "main.js",
       "preload.js",
       "bar.html",
-      "screen.html"
+      "screen.html",
+      "icon.ico"
     ],
     "extraResources": [
       {
@@ -32,10 +33,14 @@
       }
     ],
     "win": {
+      "icon": "icon.ico",
       "target": [
         "nsis",
         "portable"
       ]
+    },
+    "portable": {
+      "artifactName": "Relay-${version}-${os}-${arch}-portable.${ext}"
     },
     "mac": {
       "target": [
