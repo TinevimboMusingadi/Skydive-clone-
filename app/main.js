@@ -14,10 +14,10 @@ const path = require("path");
 const readline = require("readline");
 
 const BACKEND = process.env.RELAY_BACKEND || "https://relay-desktop-1z9q.onrender.com";
-const BAR_W = 780, BAR_H = 104, PANEL_H = 420;
+const BAR_W = 560, BAR_H = 92, PANEL_H = 412;
 const store = (name) => path.join(app.getPath("userData"), name);
 
-let bar, layer, lab, agent, labServer, labPort, running = false, panelOpen = false;
+let bar, layer, lab, agent, labServer, labPort, running = false, panelOpen = false, hasDrawings = false;
 const settings = loadJSON("settings.json", { mode: "fast", hotkey: "CommandOrControl+Shift+Space" });
 
 // ---------- small persistence helpers ----------
@@ -55,21 +55,96 @@ function startAgent() {
   stopAgent();
   const [cmd, args] = agentCommand();
   const key = readSecret("gemini.bin") || process.env.GEMINI_API_KEY || "";
-  agent = spawn(cmd, args, {
-    env: { ...process.env, GEMINI_API_KEY: key, RELAY_MODE: settings.mode },
-    stdio: ["pipe", "pipe", "inherit"], windowsHide: true,
+  const proc = spawn(cmd, args, {
+    env: {
+      ...process.env,
+      GEMINI_API_KEY: key,
+      RELAY_MODE: settings.mode,
+      RELAY_UI_PID: String(process.pid),
+      RELAY_HOST_CAPTURE: "1",
+    },
+    stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
   });
-  readline.createInterface({ input: agent.stdout }).on("line", (line) => {
+  agent = proc;
+  readline.createInterface({ input: proc.stdout }).on("line", (line) => {
+    if (agent !== proc) return;
     let event;
     try { event = JSON.parse(line); } catch { return; }
     onAgentEvent(event);
   });
-  agent.on("exit", () => { agent = null; setRunning(false); });
+  readline.createInterface({ input: proc.stderr }).on("line", (line) => {
+    if (agent !== proc) return;
+    console.error("[relay-agent]", line);
+  });
+  proc.on("error", (err) => {
+    if (agent !== proc) return;
+    agent = null;
+    setRunning(false);
+    onAgentEvent({ type: "error", text: `Agent failed to start: ${err.message}` });
+  });
+  proc.on("exit", (code) => {
+    if (agent !== proc) return;
+    agent = null;
+    setRunning(false);
+    if (code && code !== 0) onAgentEvent({ type: "error", text: `Agent exited unexpectedly (${code}).` });
+  });
 }
-function stopAgent() { if (agent) { agent.kill(); agent = null; } }
-function toAgent(message) { if (agent) agent.stdin.write(JSON.stringify(message) + "\n"); }
+function stopAgent() {
+  const prev = agent;
+  agent = null;
+  if (prev) { try { prev.kill(); } catch {} }
+}
+function toAgent(message) {
+  if (!agent || agent.killed || !agent.stdin?.writable) startAgent();
+  try { agent?.stdin?.write(JSON.stringify(message) + "\n"); }
+  catch (err) { onAgentEvent({ type: "error", text: `Could not reach agent: ${err.message}` }); }
+}
+
+async function captureScreen(width = 960, quality = 55) {
+  try {
+    const { size } = screen.getPrimaryDisplay();
+    const w = Math.max(320, Math.min(1920, Number(width) || 960));
+    const h = Math.max(180, Math.round((w * size.height) / size.width));
+    const sources = await desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: { width: w, height: h },
+    });
+    const thumb = sources[0]?.thumbnail;
+    if (!thumb || thumb.isEmpty()) return "";
+    return thumb.toJPEG(Math.max(30, Math.min(95, Number(quality) || 55))).toString("base64");
+  } catch {
+    return "";
+  }
+}
+
+function clearOverlay() {
+  hasDrawings = false;
+  layer?.webContents.send("agent", { type: "overlay", op: "clear" });
+  if (!running) {
+    globalShortcut.unregister("CommandOrControl+Shift+X");
+    layer?.hide();
+  }
+}
 
 function onAgentEvent(event) {
+  if (event.type === "capture") {
+    captureScreen(event.width, event.quality).then((data) => {
+      toAgent({ cmd: "captured", id: event.id, data });
+    });
+    return;
+  }
+  if (event.type === "overlay") {
+    if (event.op === "clear") {
+      clearOverlay();
+    } else if (event.op === "draw") {
+      hasDrawings = true;
+      showLayer();
+      layer?.webContents.send("agent", event);
+      if (!running) globalShortcut.register("CommandOrControl+Shift+X", clearOverlay);
+    }
+    bar?.webContents.send("agent", event);
+    return;
+  }
   if (event.type === "start") setRunning(true);
   if (["done", "error", "stopped"].includes(event.type)) setRunning(false);
   bar?.webContents.send("agent", event);
@@ -80,15 +155,20 @@ function onAgentEvent(event) {
 function setRunning(on) {
   if (running === on) return;
   running = on;
-  const stop = () => toAgent({ cmd: "stop" });
+  const stop = () => { toAgent({ cmd: "stop" }); clearOverlay(); };
   if (on) {
+    bar?.blur();
     showLayer();
     globalShortcut.register("Escape", stop);
     globalShortcut.register("CommandOrControl+Shift+X", stop);
   } else {
     globalShortcut.unregister("Escape");
     globalShortcut.unregister("CommandOrControl+Shift+X");
-    setTimeout(() => { if (!running) layer?.hide(); }, 1600);
+    if (hasDrawings) {
+      globalShortcut.register("CommandOrControl+Shift+X", clearOverlay);
+    } else {
+      setTimeout(() => { if (!running && !hasDrawings) layer?.hide(); }, 1000);
+    }
   }
 }
 
@@ -104,24 +184,29 @@ function placeBar(height) {
   const area = screen.getPrimaryDisplay().workArea;
   const b = bar.getBounds();
   if (barBottom === null) {
-    barBottom = area.y + area.height - 16;
+    barBottom = area.y + area.height - 14;
     b.x = Math.round(area.x + (area.width - BAR_W) / 2);
   } else {
     barBottom = b.y + b.height;
   }
+  bar.setResizable(true);
   bar.setBounds({ x: b.x, y: barBottom - height, width: BAR_W, height });
+  bar.setResizable(false);
 }
 
 function createBar() {
   bar = new BrowserWindow({
-    width: BAR_W, height: BAR_H, frame: false, transparent: true, resizable: true, maximizable: false, fullscreenable: false,
+    width: BAR_W, height: BAR_H, frame: false, transparent: true, resizable: false,
+    thickFrame: false, maximizable: false, fullscreenable: false,
     alwaysOnTop: true, skipTaskbar: false, hasShadow: false, show: false,
-    backgroundColor: "#00000000", title: "Relay",
+    backgroundColor: "#00000000", title: "Relay", icon: path.join(__dirname, "icon.ico"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
   });
   bar.setAlwaysOnTop(true, "floating");
   bar.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  glass(bar);
+  // On Windows, setBackgroundMaterial("acrylic") paints a square backdrop outside rounded corners;
+  // keep true per-pixel transparency on Windows and use native vibrancy on macOS.
+  if (process.platform === "darwin") bar.setVibrancy("hud");
   placeBar(BAR_H);
   bar.loadFile(path.join(__dirname, "bar.html"));
   bar.once("ready-to-show", () => bar.show());
@@ -130,19 +215,32 @@ function createBar() {
 
 function createLayer() {
   const { bounds } = screen.getPrimaryDisplay();
+  const win32 = process.platform === "win32";
   layer = new BrowserWindow({
-    ...bounds, frame: false, transparent: true, focusable: false, resizable: false,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    // On Windows, a transparent window at exact monitor bounds triggers DWM fullscreen black-backing.
+    height: win32 ? bounds.height - 1 : bounds.height,
+    frame: false, transparent: true, focusable: false, resizable: false,
+    thickFrame: false, fullscreenable: false,
     alwaysOnTop: true, skipTaskbar: true, hasShadow: false, show: false,
-    backgroundColor: "#00000000", enableLargerThanScreen: true,
+    backgroundColor: "#00000000", enableLargerThanScreen: !win32,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
   });
   layer.setIgnoreMouseEvents(true);          // clicks pass straight through
   layer.setAlwaysOnTop(true, "screen-saver");
-  layer.setContentProtection(true);          // invisible to the agent's screenshots (Windows/macOS)
+  // Never set contentProtection on Windows: DWM WDA_MONITOR turns the fullscreen overlay into a
+  // solid black rectangle in mss/BitBlt screenshots, blinding the agent.
+  if (process.platform === "darwin") layer.setContentProtection(true);
   layer.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   layer.loadFile(path.join(__dirname, "screen.html"));
 }
-function showLayer() { if (layer && !layer.isVisible()) layer.showInactive(); }
+function showLayer() {
+  if (!layer || layer.isDestroyed()) return;
+  if (!layer.isVisible()) layer.showInactive();
+  layer.setIgnoreMouseEvents(true);
+}
 
 async function openLab() {
   if (lab && !lab.isDestroyed()) return lab.focus();
@@ -151,10 +249,11 @@ async function openLab() {
     const packaged = app.isPackaged;
     const exe = process.platform === "win32" ? "relay-server.exe" : "relay-server";
     const cmd = packaged ? path.join(process.resourcesPath, "server", exe)
-      : (process.env.RELAY_PYTHON || "python3");
+      : (process.env.RELAY_PYTHON || (process.platform === "win32" ? "python" : "python3"));
     const args = packaged ? [] : [path.join(__dirname, "..", "server.py")];
+    const key = readSecret("gemini.bin") || process.env.GEMINI_API_KEY || "";
     labServer = spawn(cmd, args, {
-      env: { ...process.env, RELAY_HOST: "127.0.0.1", RELAY_PORT: String(labPort), RELAY_DESKTOP: "0" },
+      env: { ...process.env, GEMINI_API_KEY: key, RELAY_HOST: "127.0.0.1", RELAY_PORT: String(labPort), RELAY_DESKTOP: "0" },
       stdio: "ignore", windowsHide: true,
     });
     await waitFor(labPort);
@@ -162,6 +261,7 @@ async function openLab() {
   lab = new BrowserWindow({
     width: 1120, height: 780, frame: false, transparent: process.platform !== "win32",
     backgroundColor: process.platform === "win32" ? "#0b0d14" : "#00000000",
+    icon: path.join(__dirname, "icon.ico"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
   });
   glass(lab);
@@ -240,14 +340,19 @@ ipcMain.on("audio", (_e, data) => toAgent({ cmd: "audio", data }));
 ipcMain.on("say", (_e, text) => toAgent({ cmd: "voice_text", text: String(text).slice(0, 2000) }));
 ipcMain.on("panel", (_e, open) => { panelOpen = Boolean(open); placeBar(panelOpen ? PANEL_H : BAR_H); });
 ipcMain.on("lab", () => openLab());
-ipcMain.on("hide", () => bar.minimize());
+ipcMain.on("hide", () => { clearOverlay(); bar.minimize(); });
 ipcMain.on("quit", () => app.quit());
 ipcMain.handle("state", () => ({
   hasKey: Boolean(readSecret("gemini.bin") || process.env.GEMINI_API_KEY),
   signedIn: signedIn(), account: account(), mode: settings.mode, hotkey: settings.hotkey,
   platform: process.platform, backend: BACKEND,
 }));
-ipcMain.handle("setKey", (_e, key) => { saveSecret("gemini.bin", String(key || "").trim()); startAgent(); return true; });
+ipcMain.handle("setKey", (_e, key) => {
+  saveSecret("gemini.bin", String(key || "").trim());
+  startAgent();
+  if (labServer) { labServer.kill(); labServer = null; }
+  return true;
+});
 ipcMain.handle("setMode", (_e, mode) => {
   settings.mode = mode === "smart" ? "smart" : "fast"; saveJSON("settings.json", settings); startAgent(); return settings.mode;
 });

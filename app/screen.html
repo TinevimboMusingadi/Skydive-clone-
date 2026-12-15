@@ -3,6 +3,7 @@
 <style>
 *{box-sizing:border-box;margin:0}
 html,body{width:100%;height:100%;background:transparent;overflow:hidden;pointer-events:none;font:600 14px -apple-system,"Segoe UI",Inter,Arial,sans-serif}
+#draw{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 #edge{position:fixed;inset:0;border-radius:14px;opacity:0;transition:opacity .35s;
  box-shadow:inset 0 0 0 2px rgba(121,239,189,.9),inset 0 0 22px rgba(121,239,189,.35)}
 .on #edge{opacity:1;animation:breathe 2.4s ease-in-out infinite}
@@ -14,21 +15,143 @@ html,body{width:100%;height:100%;background:transparent;overflow:hidden;pointer-
 .on #chip{transform:translate(-50%,0);opacity:1}
 #chip b{color:#79efbd;letter-spacing:.08em;font-size:11px}#chip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #chip i{font-style:normal;color:rgba(255,255,255,.55);font-size:11px;margin-left:6px}
-#cursor{position:fixed;left:0;top:0;width:26px;height:26px;margin:-4px 0 0 -4px;opacity:0;transition:transform .32s cubic-bezier(.2,.8,.2,1),opacity .3s;filter:drop-shadow(0 3px 8px rgba(0,0,0,.5))}
+#cursor{position:fixed;left:0;top:0;width:26px;height:26px;margin:-4px 0 0 -4px;opacity:0;transition:transform .24s cubic-bezier(.2,.8,.2,1),opacity .25s;filter:drop-shadow(0 3px 8px rgba(0,0,0,.5))}
 .on #cursor{opacity:1}
-.ripple{position:fixed;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:3px solid #79efbd;box-shadow:0 0 18px #79efbd;animation:ripple .7s ease-out forwards}
+.ripple{position:fixed;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:3px solid #79efbd;box-shadow:0 0 18px #79efbd;animation:ripple .65s ease-out forwards}
 @keyframes ripple{to{transform:scale(5);opacity:0}}
 .label{position:fixed;padding:5px 10px;border-radius:10px;background:rgba(16,18,30,.85);color:#fff;font-size:12px;border:1px solid rgba(121,239,189,.6);transform:translate(16px,14px);animation:fade 1.6s forwards;white-space:nowrap}
 @keyframes fade{0%,70%{opacity:1}to{opacity:0}}
 .trail{position:fixed;height:2px;transform-origin:0 50%;background:linear-gradient(90deg,rgba(121,239,189,0),rgba(121,239,189,.85));animation:fade 1s forwards}
 </style>
+<canvas id=draw></canvas>
 <div id=edge></div>
 <div id=chip><b>RELAY</b><span id=cap>is in control</span><i>Esc to stop</i></div>
 <svg id=cursor viewBox="0 0 24 24"><path d="M3 2l7.5 19 2.6-7.6L21 10.8z" fill="#79efbd" stroke="#08241a" stroke-width="1.4" stroke-linejoin="round"/></svg>
 <script>
 const body=document.body,cur=document.getElementById('cursor'),cap=document.getElementById('cap')
-let last=null
+const canvas=document.getElementById('draw'),ctx=canvas.getContext('2d')
+const PALETTE={mint:'#53ffbf',gold:'#ffca54',pink:'#ff839c',blue:'#64b5ff',white:'#ffffff'}
+let last=null,shapes=[],raf=0
 const dpr=()=>window.devicePixelRatio||1
+
+function resize(){
+  const r=dpr()
+  canvas.width=Math.max(1,Math.round(innerWidth*r))
+  canvas.height=Math.max(1,Math.round(innerHeight*r))
+  ctx.setTransform(r,0,0,r,0,0)
+  render(performance.now())
+}
+addEventListener('resize',resize)
+
+function strokeHalo(drawPath,color,alpha=1){
+  ctx.save()
+  ctx.globalAlpha=alpha
+  ctx.lineCap='round'
+  ctx.lineJoin='round'
+  ctx.beginPath();drawPath()
+  ctx.strokeStyle='rgba(5,14,28,0.88)'
+  ctx.lineWidth=8
+  ctx.stroke()
+  ctx.shadowColor=color
+  ctx.shadowBlur=14
+  ctx.strokeStyle=color
+  ctx.lineWidth=3.8
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawShape(s,p){
+  const col=PALETTE[s.color]||PALETTE.mint
+  const r=dpr()
+  if(s.kind==='circle'){
+    const cx=s.x/r,cy=s.y/r,rx=s.rx/r,ry=s.ry/r
+    const end=-1.6+6.3*p
+    strokeHalo(()=>{
+      const steps=Math.max(8,Math.round(72*p))
+      for(let i=0;i<=steps;i++){
+        const a=-1.6+(end+1.6)*(i/steps)
+        const px=cx+rx*Math.cos(a),py=cy+ry*Math.sin(a)
+        if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py)
+      }
+    },col)
+  }else if(s.kind==='box'){
+    const x=s.x/r,y=s.y/r,w=s.w/r,h=s.h/r,rad=12
+    ctx.save()
+    ctx.globalAlpha=0.1*p
+    ctx.fillStyle=col
+    ctx.beginPath();ctx.roundRect(x,y,w,h,rad);ctx.fill()
+    ctx.restore()
+    strokeHalo(()=>{ctx.roundRect(x,y,w,h,rad)},col,p)
+  }else if(s.kind==='stroke'&&s.points&&s.points.length>=2){
+    const pts=s.points.map(([px,py])=>[px/r,py/r])
+    const count=Math.max(2,Math.ceil(pts.length*p))
+    strokeHalo(()=>{
+      ctx.moveTo(pts[0][0],pts[0][1])
+      for(let i=1;i<count;i++)ctx.lineTo(pts[i][0],pts[i][1])
+    },col)
+  }else if(s.kind==='label'){
+    const tx=s.tx/r,ty=s.ty/r,lx=s.x/r,ly=s.y/r
+    ctx.save()
+    ctx.font='700 16px -apple-system,"Segoe UI",Inter,Arial,sans-serif'
+    const text=s.text||''
+    const tw=Math.ceil(ctx.measureText(text).width)+34
+    const th=38
+    const ax=lx>tx?lx:lx+tw,ay=ly+th/2
+    const lp=Math.min(1,p*1.35)
+    const ex=ax+(tx-ax)*lp,ey=ay+(ty-ay)*lp
+    const ang=Math.atan2(ty-ay,tx-ax)
+    strokeHalo(()=>{
+      ctx.moveTo(ax,ay);ctx.lineTo(ex,ey)
+      if(lp>0.82){
+        ctx.moveTo(tx-15*Math.cos(ang+0.55),ty-15*Math.sin(ang+0.55))
+        ctx.lineTo(tx,ty)
+        ctx.lineTo(tx-15*Math.cos(ang-0.55),ty-15*Math.sin(ang-0.55))
+      }
+    },col)
+    if(p>0.25){
+      const a=Math.min(1,(p-0.25)/0.45)
+      ctx.globalAlpha=a
+      ctx.shadowColor='rgba(0,0,0,0.45)'
+      ctx.shadowBlur=16
+      ctx.fillStyle='rgba(10,19,36,0.92)'
+      ctx.beginPath();ctx.roundRect(lx,ly,tw,th,10);ctx.fill()
+      ctx.shadowBlur=0
+      ctx.fillStyle=col
+      ctx.beginPath();ctx.roundRect(lx,ly,5,th,[10,0,0,10]);ctx.fill()
+      ctx.strokeStyle='rgba(255,255,255,0.22)'
+      ctx.lineWidth=1
+      ctx.beginPath();ctx.roundRect(lx,ly,tw,th,10);ctx.stroke()
+      ctx.fillStyle='#ffffff'
+      ctx.textBaseline='middle'
+      ctx.fillText(text,lx+16,ly+th/2+0.5)
+    }
+    ctx.restore()
+  }
+}
+
+function render(now){
+  ctx.clearRect(0,0,innerWidth,innerHeight)
+  let animating=false
+  for(const item of shapes){
+    const raw=(now-item.t0)/item.dur
+    if(raw<0){animating=true;continue}
+    const t=Math.min(1,raw)
+    if(t<1)animating=true
+    const ease=1-Math.pow(1-t,3)
+    drawShape(item.shape,ease)
+  }
+  raf=animating?requestAnimationFrame(render):0
+}
+
+function addShapes(list,clear){
+  if(clear)shapes=[]
+  const base=performance.now()
+  ;(list||[]).forEach((shape,i)=>{
+    shapes.push({shape,t0:base+i*120,dur:360})
+  })
+  if(!raf)raf=requestAnimationFrame(render)
+}
+
 function at(x,y){
   const p={x:x/dpr(),y:y/dpr()}
   if(last){
@@ -38,16 +161,22 @@ function at(x,y){
   cur.style.transform=`translate(${p.x}px,${p.y}px)`;last=p;return p
 }
 function ripple(p,text){
-  const r=document.createElement('div');r.className='ripple';r.style.left=p.x+'px';r.style.top=p.y+'px';body.append(r);setTimeout(()=>r.remove(),800)
-  if(text){const l=document.createElement('div');l.className='label';l.style.left=p.x+'px';l.style.top=p.y+'px';l.textContent=text;body.append(l);setTimeout(()=>l.remove(),1700)}
+  const r=document.createElement('div');r.className='ripple';r.style.left=p.x+'px';r.style.top=p.y+'px';body.append(r);setTimeout(()=>r.remove(),750)
+  if(text){const l=document.createElement('div');l.className='label';l.style.left=p.x+'px';l.style.top=p.y+'px';l.textContent=text;body.append(l);setTimeout(()=>l.remove(),1650)}
 }
 relay.onAgent(e=>{
+  if(e.type==='overlay'){
+    if(e.op==='clear'){shapes=[];if(raf){cancelAnimationFrame(raf);raf=0}ctx.clearRect(0,0,innerWidth,innerHeight)}
+    else if(e.op==='draw'){addShapes(e.shapes,Boolean(e.clear))}
+    return
+  }
   if(e.type==='start'){body.classList.add('on');cap.textContent=e.goal||'is in control'}
   if(e.type==='action'){
     cap.textContent=e.intent||e.name
-    if(e.x!=null){const p=at(e.x,e.y);setTimeout(()=>ripple(p,e.intent),300)}
-    if(e.x2!=null)setTimeout(()=>at(e.x2,e.y2),350)
+    if(e.x!=null){const p=at(e.x,e.y);ripple(p,e.intent)}
+    if(e.x2!=null)setTimeout(()=>at(e.x2,e.y2),240)
   }
   if(['done','error','stopped'].includes(e.type)){cap.textContent=e.type==='done'?'Done':e.type==='stopped'?'Stopped':'Error';setTimeout(()=>body.classList.remove('on'),900);last=null}
 })
+resize()
 </script></html>
