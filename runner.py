@@ -8,6 +8,8 @@ import targets
 
 KEY = os.getenv("GEMINI_API_KEY")
 MODEL = os.getenv("COMPUTER_MODEL", "gemini-4-hydrogen")
+# Speed only: hydrogen defaults to "high" thinking. "" keeps the model default.
+THINKING = os.getenv("COMPUTER_THINKING", "low")
 
 
 def decide(post, goal, state, threshold):
@@ -55,6 +57,7 @@ def computer(post, goal, state, png, env):
         "v1/interactions",
         {
             "model": MODEL,
+            **({"generation_config": {"thinking_level": THINKING}} if THINKING else {}),
             "tools": [
                 {
                     "type": "computer_use",

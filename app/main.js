@@ -13,7 +13,7 @@ const os = require("os");
 const path = require("path");
 const readline = require("readline");
 
-const BACKEND = process.env.RELAY_BACKEND || "https://relay-desktop.onrender.com";
+const BACKEND = process.env.RELAY_BACKEND || "https://relay-desktop-1z9q.onrender.com";
 const BAR_W = 780, BAR_H = 104, PANEL_H = 420;
 const store = (name) => path.join(app.getPath("userData"), name);
 
