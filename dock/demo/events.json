@@ -1,0 +1,168 @@
+[
+  [
+    1.0004855919996771,
+    "audio",
+    "voice/00q.wav",
+    "Kore",
+    "Hey Relay, can you sketch something for me in Excalidraw?",
+    1
+  ],
+  [
+    5.6112026480004715,
+    "action",
+    "clarify",
+    "What would you like to draw?",
+    1.1094804340009432
+  ],
+  [
+    8.237079561000428,
+    "audio",
+    "reply2.wav",
+    "Charon",
+    "What would you like to draw?",
+    1.1
+  ],
+  [
+    11.478766149999501,
+    "audio",
+    "voice/01q.wav",
+    "Kore",
+    "Call the diagram Inside Relay. Put Listen in box one, Decide in box two, and Act in box three.",
+    1
+  ],
+  [
+    23.140949970998918,
+    "action",
+    "flow",
+    "Here is your flowchart!",
+    3.141670762999638
+  ],
+  [
+    24.89130368000042,
+    "audio",
+    "voice/02q.wav",
+    "Kore",
+    "Connect those three steps with arrows, please.",
+    1
+  ],
+  [
+    29.209406157999183,
+    "action",
+    "connect",
+    "Connecting the boxes now!",
+    1.5950087109995366
+  ],
+  [
+    30.95969299999888,
+    "audio",
+    "voice/03q.wav",
+    "Kore",
+    "Add a branch under Decide for when the request is unclear. Label it Ask me.",
+    1
+  ],
+  [
+    38.76406989099996,
+    "action",
+    "branch",
+    "Added a branch under decide.",
+    2.0118027289991005
+  ],
+  [
+    40.51441331899878,
+    "audio",
+    "voice/04q.wav",
+    "Kore",
+    "Show me what you've done so far.",
+    1
+  ],
+  [
+    46.50334629700046,
+    "action",
+    "history",
+    "Here's the history so far.",
+    4.274849720999555
+  ],
+  [
+    49.903710413000226,
+    "audio",
+    "voice/05q.wav",
+    "Kore",
+    "Why would you ask me a question instead of acting?",
+    1
+  ],
+  [
+    54.417320684000515,
+    "action",
+    "answer",
+    "Because my prompt says to ask when a request is unclear.",
+    1.323291860999234
+  ],
+  [
+    57.84058710099998,
+    "audio",
+    "reply13.wav",
+    "Charon",
+    "Because my prompt says to ask when a request is unclear.",
+    1.1
+  ],
+  [
+    63.55476095799895,
+    "audio",
+    "voice/06q.wav",
+    "Kore",
+    "Change the last step to Act and verify. Give that box a green fill.",
+    1
+  ],
+  [
+    70.15559778699935,
+    "action",
+    "edit",
+    "Updated step 3 and changed color to green.",
+    1.1728415340003266
+  ],
+  [
+    71.9061057580002,
+    "audio",
+    "voice/07q.wav",
+    "Kore",
+    "Switch to text only, please.",
+    1
+  ],
+  [
+    74.7978984399997,
+    "action",
+    "mute",
+    "Switched to text only.",
+    0.9434590849996312
+  ],
+  [
+    76.54847534500004,
+    "audio",
+    "voice/08q.wav",
+    "Kore",
+    "Add a short note under the diagram. Say, Speak only when needed.",
+    1
+  ],
+  [
+    83.27350611600014,
+    "action",
+    "note",
+    "Added your note.",
+    1.7547110550003708
+  ],
+  [
+    85.02379083400047,
+    "audio",
+    "voice/09q.wav",
+    "Kore",
+    "Save the drawing as an editable file, and show me the finished result.",
+    1
+  ],
+  [
+    90.49448557799951,
+    "action",
+    "save",
+    "Saved  \u00b7  Relay-6d2552.excalidraw",
+    1.203587340998638
+  ]
+]

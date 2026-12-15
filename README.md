@@ -1,5 +1,7 @@
 # Relay
 
+[Relay Dock for Excalidraw](dock/) · [Watch the desktop recording](dock/demo/Relay-Dock.mp4) · [Five-minute Relay Studio demo](studio/)
+
 A small, reproducible test of whether Gemini Decisions can shorten a screenshot-driven interaction loop. Both strategies use the same three-step poster selection tasks and the same success check. No local inference or model training.
 
 ## Run on Linux
