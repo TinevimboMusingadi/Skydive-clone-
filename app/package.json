@@ -53,6 +53,7 @@
       ],
       "category": "Development"
     },
-    "artifactName": "Relay-${version}-${os}-${arch}.${ext}"
+    "artifactName": "Relay-${version}-${os}-${arch}.${ext}",
+    "publish": []
   }
 }
