@@ -9,11 +9,18 @@ next screenshot is taken.
 import base64
 import io
 import json
+import sys
 import time
+from pathlib import Path
 
 import httpx
 
-API = "https://generativelanguage.googleapis.com/v1beta/interactions"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from runner import decide  # noqa: E402 - Codex's Decisions shortcut, used unchanged
+
+BASE = "https://generativelanguage.googleapis.com/"
+API = BASE + "v1beta/interactions"
+MAX_FAST = 12  # Decisions clicks before handing over to Computer Use
 MODEL = "gemini-3.5-flash-lite"  # fastest computer-use model; FAST/SMART modes override
 MODELS = {"fast": ("gemini-3.5-flash-lite", "minimal"), "smart": ("gemini-4-hydrogen", "low")}
 POINT = {"click", "double_click", "triple_click", "middle_click", "right_click",
@@ -66,8 +73,10 @@ class Agent:
 
     def __init__(self, key, screen, emit, stopped=lambda: False, *, client=None,
                  post=None, environment="desktop", mode="fast", max_turns=30,
-                 confirm=None):
+                 confirm=None, labels=None, threshold=0.9, decide_post=None):
         self.key, self.screen, self.emit, self.stopped = key, screen, emit, stopped
+        self.labels, self.threshold = labels, threshold
+        self._decide_post = decide_post
         self.environment, self.max_turns = environment, max_turns
         self.model, self.thinking = MODELS[mode]
         self.confirm = confirm or (lambda explanation: False)
@@ -85,6 +94,62 @@ class Agent:
                 msg = r.text[:200]
             raise ValueError(f"Gemini HTTP {r.status_code}: {msg}")
         return r.json()
+
+    def decide_post(self, endpoint, payload):
+        if self._decide_post:
+            return self._decide_post(endpoint, payload)
+        r = self.client.post(BASE + endpoint, json=payload, headers={"x-goog-api-key": self.key})
+        if not r.is_success:
+            raise ValueError(f"{endpoint} returned HTTP {r.status_code}")
+        return r.json()
+
+    def monitor(self):
+        w, h = self.screen.size()
+        return getattr(self.screen, "mon", None) or {"left": 0, "top": 0, "width": w, "height": h}
+
+    def complete(self, goal, done, buttons):
+        """One extra Decisions question: is the goal already finished? Skips a slow screenshot turn."""
+        answers = self.decide_post("v1beta/decisions", {
+            "model": "gemini-decision-1",
+            "input": f"Goal: {goal}. Already clicked, in order: {done}. Visible buttons now: {[b[0] for b in buttons]}",
+            "questions": {"done": {"type": "noul", "instructions": "Is the goal fully complete with no clicks left to do?"}},
+        }).get("answers", {})
+        yes = answers.get("done", {}).get("noul")
+        return type(yes) in (int, float) and yes >= self.threshold
+
+    def fast_clicks(self, goal):
+        """Codex's Decisions route on accessibility labels. Returns (clicked labels, finished)."""
+        done = []
+        if not self.labels:
+            return done, False
+        for _ in range(MAX_FAST):
+            self.check()
+            start = time.perf_counter()
+            buttons = self.labels(self.monitor())
+            point = None
+            if len(buttons) >= 2:
+                try:
+                    point = decide(self.decide_post, goal, {"picks": done, "buttons": buttons}, self.threshold)
+                except (ValueError, KeyError, TypeError, AttributeError, httpx.HTTPError):
+                    point = None
+            if point is None:
+                try:
+                    finished = bool(done) and self.complete(goal, done, buttons)
+                except (ValueError, KeyError, TypeError, AttributeError, httpx.HTTPError):
+                    finished = False
+                return done, finished
+            x, y = point
+            label = next((b[0] for b in buttons if b[1] <= x < b[1] + b[3] and b[2] <= y < b[2] + b[4]), None)
+            if label is None or (done and label == done[-1]):
+                return done, False
+            px = {"x": int(x), "y": int(y)}
+            self.emit({"type": "action", "name": "click", "intent": f"Click {label}", "route": "Decisions",
+                       "ms": round((time.perf_counter() - start) * 1000), **px, "text": None})
+            self.check()
+            self.screen.do("click", {}, px)
+            done.append(label)
+            time.sleep(0.15)  # let the app redraw before reading labels again
+        return done, False
 
     def request(self, input_, previous=None):
         body = {
@@ -136,7 +201,17 @@ class Agent:
     def run(self, goal):
         start = time.perf_counter()
         self.emit({"type": "start", "goal": goal})
-        interaction = self.request([{"type": "text", "text": goal}, self.image()])
+        done, finished = self.fast_clicks(goal)
+        if finished:
+            text = f"Done: clicked {', '.join(done)}."
+            total = round((time.perf_counter() - start) * 1000)
+            self.emit({"type": "done", "text": text, "ms": total, "turns": 0, "fast": len(done)})
+            return text
+        prompt = goal
+        if done:
+            prompt += (f"\nAlready done by a faster route: clicked {', '.join(done)}. "
+                       "Check the screen and finish whatever is left.")
+        interaction = self.request([{"type": "text", "text": prompt}, self.image()])
         turns = 0
         while True:
             self.check()

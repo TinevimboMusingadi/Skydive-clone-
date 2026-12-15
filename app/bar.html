@@ -202,7 +202,7 @@ relay.onAgent(e=>{
   switch(e.type){
     case 'ready':refresh();break
     case 'start':busy=true;body.classList.add('busy');status('Working',e.goal);if(recordOn)recStart();break
-    case 'action':status('Working',(e.intent||e.name)+(e.text?` “${e.text}”`:''));log(e.name,e.intent||e.text||'');break
+    case 'action':status(e.route==='Decisions'?'⚡ Fast':'Working',(e.intent||e.name)+(e.text?` “${e.text}”`:''));log(e.route==='Decisions'?'⚡ '+e.ms+' ms':e.name,e.intent||e.text||'');break
     case 'done':busy=false;body.classList.remove('busy');status(voiceOn?'Listening':'Done',e.text+`  ·  ${(e.ms/1000).toFixed(1)} s`);log('done',e.text);recStop();break
     case 'stopped':busy=false;body.classList.remove('busy','asking');status('Stopped','Stopped. Your turn.');log('stop','Stopped by you');recStop();break
     case 'error':busy=false;body.classList.remove('busy','asking');status('Error',e.text);log('error',e.text);recStop();break

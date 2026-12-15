@@ -62,6 +62,12 @@ class Runner:
         except queue.Empty:
             return False
 
+    def make_labels(self):
+        if not hasattr(self, "_labels"):
+            from labels import provider
+            self._labels = None if os.environ.get("RELAY_DECISIONS") == "0" else provider()
+        return self._labels
+
     def make_screen(self):
         if self.screen is None:
             from desktop import DesktopScreen
@@ -81,7 +87,7 @@ class Runner:
             text = ""
             try:
                 agent = Agent(KEY, self.make_screen(), emit, self.stop.is_set,
-                              mode=mode, confirm=self.confirm)
+                              mode=mode, confirm=self.confirm, labels=self.make_labels())
                 text = agent.run(goal)
             except Stopped:
                 text = "Stopped."

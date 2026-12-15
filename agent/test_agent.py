@@ -89,3 +89,57 @@ class AgentTests(TestCase):
         agent, _, _, _ = self.make([{"id": "i", "steps": [call("format_disk", "c")]}])
         with self.assertRaises(ValueError):
             agent.run("x")
+
+
+class DecisionsFastPath(TestCase):
+    """Codex's decide() on accessibility labels, with Computer Use as fallback."""
+
+    STAGES = [["Orbit", "Bloom", "Tide"], ["Serif", "Mono", "Sans"], ["Square", "Portrait", "Landscape"]]
+
+    def run_with(self, choices, done_yes, cu_replies):
+        picks, posts, events = [], [], []
+        screen = FakeScreen()
+
+        def labels(mon):
+            if len(picks) >= 3:
+                return []
+            return [[n, i * 300, 100, 280, 150] for i, n in enumerate(self.STAGES[len(picks)])]
+
+        original = screen.do
+
+        def do(name, args, px):
+            original(name, args, px)
+            if name == "click":
+                picks.append(self.STAGES[len(picks)][px["x"] // 300])
+        screen.do = do
+
+        def decide_post(endpoint, payload):
+            posts.append(endpoint)
+            if "done" in payload["questions"]:
+                return {"answers": {"done": {"type": "noul", "noul": done_yes}}}
+            i, score = choices.pop(0)
+            name = f"button{i}"
+            return {"answers": {"next": {"type": "choice", "choice": name, "confidence": score,
+                                         "probabilities": {name: score}},
+                                "clear": {"type": "noul", "noul": 0.99}}}
+
+        agent = Agent("k", screen, events.append, post=lambda body: cu_replies.pop(0),
+                      labels=labels, decide_post=decide_post)
+        import core
+        core.time.sleep = lambda s: None
+        agent.run("Select Tide, then Mono, then Square")
+        return picks, posts, events
+
+    def test_all_steps_by_decisions_then_done_without_screenshots(self):
+        picks, posts, events = self.run_with([(2, .97), (1, .96), (0, .98), (0, .2)], 0.95, [])
+        self.assertEqual(picks, ["Tide", "Mono", "Square"])
+        self.assertTrue(all(e.get("route") == "Decisions" for e in events if e["type"] == "action"))
+        self.assertEqual(events[-1]["type"], "done")
+
+    def test_uncertain_step_falls_back_to_computer_use(self):
+        cu = [{"id": "i1", "steps": [call("click", "c1", x=0, y=300)]},
+              {"id": "i2", "steps": []}]
+        picks, posts, events = self.run_with([(2, .97), (1, .55)], 0.1, cu)
+        self.assertEqual(picks, ["Tide", "Serif"])  # first by Decisions, second by Computer Use
+        routes = [e.get("route") for e in events if e["type"] == "action"]
+        self.assertEqual(routes, ["Decisions", None])

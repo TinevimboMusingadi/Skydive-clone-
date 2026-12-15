@@ -31,7 +31,7 @@ jobs:
           python -m pip install -r requirements.txt -r agent/requirements.txt pyinstaller
           SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
           python -m PyInstaller --noconfirm --onefile --name relay-agent \
-            --distpath dist-agent --paths agent --hidden-import pynput.keyboard._win32 \
+            --distpath dist-agent --paths agent --paths . --hidden-import labels --hidden-import pynput.keyboard._win32 \
             --hidden-import pynput.mouse._win32 --hidden-import pynput.keyboard._darwin \
             --hidden-import pynput.mouse._darwin --hidden-import pynput.keyboard._xorg \
             --hidden-import pynput.mouse._xorg agent/relay_agent.py
