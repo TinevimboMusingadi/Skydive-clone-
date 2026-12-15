@@ -9,6 +9,7 @@ next screenshot is taken.
 import base64
 import io
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -23,10 +24,57 @@ API = BASE + "v1beta/interactions"
 MAX_FAST = 12  # Decisions clicks before handing over to Computer Use
 MODEL = "gemini-3.5-flash-lite"  # fastest computer-use model; FAST/SMART modes override
 MODELS = {"fast": ("gemini-3.5-flash-lite", "minimal"), "smart": ("gemini-4-hydrogen", "low")}
+CAPTURE = {"fast": (800, 48), "smart": (1280, 68)}  # ultra-light ~30 KB JPEGs in fast mode
+INSTANT_SHORTCUTS = {
+    "scroll_down": ("scroll", {"direction": "down", "magnitude_in_pixels": 450}, "Scroll down"),
+    "scroll_up": ("scroll", {"direction": "up", "magnitude_in_pixels": 450}, "Scroll up"),
+    "press_enter": ("press_key", {"key": "enter"}, "Press Enter"),
+    "go_back": ("go_back", {}, "Go back"),
+    "new_tab": ("hotkey", {"keys": ["ctrl", "t"]}, "New tab"),
+    "close_tab": ("hotkey", {"keys": ["ctrl", "w"]}, "Close tab"),
+    "copy": ("hotkey", {"keys": ["ctrl", "c"]}, "Copy"),
+    "paste": ("hotkey", {"keys": ["ctrl", "v"]}, "Paste"),
+    "save": ("hotkey", {"keys": ["ctrl", "s"]}, "Save"),
+    "undo": ("hotkey", {"keys": ["ctrl", "z"]}, "Undo"),
+}
+DIRECT_APPS = {
+    "notepad", "calculator", "calc", "paint", "explorer", "file explorer", "files",
+    "cmd", "command prompt", "terminal", "powershell", "chrome", "google chrome",
+    "edge", "microsoft edge", "settings", "code", "vscode", "vs code",
+}
+DIRECT_SITES = {
+    "youtube": "https://www.youtube.com",
+    "google": "https://www.google.com",
+    "gmail": "https://mail.google.com",
+    "github": "https://github.com",
+    "chatgpt": "https://chatgpt.com",
+    "claude": "https://claude.ai",
+    "reddit": "https://www.reddit.com",
+    "x": "https://x.com",
+    "twitter": "https://x.com",
+    "whatsapp": "https://web.whatsapp.com",
+}
+ALIASES = {
+    "click_at": "click",
+    "double_click_at": "double_click",
+    "triple_click_at": "triple_click",
+    "right_click_at": "right_click",
+    "middle_click_at": "middle_click",
+    "hover_at": "move",
+    "move_mouse": "move",
+    "type_text_at": "type",
+    "type_text": "type",
+    "key_combination": "hotkey",
+    "scroll_at": "scroll",
+    "scroll_document": "scroll",
+    "wait_5_seconds": "wait",
+    "drag": "drag_and_drop",
+}
 POINT = {"click", "double_click", "triple_click", "middle_click", "right_click",
-         "mouse_down", "mouse_up", "move", "scroll"}
-ACTIONS = POINT | {"type", "drag_and_drop", "wait", "press_key", "key_down",
-                   "key_up", "hotkey", "take_screenshot", "open_app"}
+         "mouse_down", "mouse_up", "move"}
+ACTIONS = POINT | {"scroll", "type", "drag_and_drop", "wait", "press_key", "key_down",
+                   "key_up", "hotkey", "take_screenshot", "open_app",
+                   "open_web_browser", "navigate", "go_back", "go_forward"}
 SYSTEM = (
     "You are Relay, a fast desktop agent. Act immediately with the fewest steps. "
     "Prefer keyboard shortcuts when they are faster than clicking. Return several "
@@ -34,6 +82,30 @@ SYSTEM = (
     "unless something is visibly loading. As soon as the screenshot shows the goal "
     "is complete, stop and reply with one short sentence describing what you did."
 )
+OVERLAY_PROMPT = (
+    "You are Relay Studio, drawing clean glowing annotations on a transparent overlay on top of the user's screen. "
+    "Coordinates are normalized 0..1000 on both x (left->right) and y (top->bottom). "
+    "Return ONE JSON object with keys: "
+    "'reply' (one short friendly sentence), "
+    "'clear' (boolean, true only if the user asked to replace/clear previous drawings), "
+    "'shapes' (array of 1 to 6 shapes). "
+    "Allowed shapes: "
+    "{\"kind\":\"circle\",\"x\":cx,\"y\":cy,\"rx\":rx,\"ry\":ry,\"color\":\"mint|gold|pink|blue\"}, "
+    "{\"kind\":\"label\",\"text\":\"SHORT TAG\",\"x\":tag_x,\"y\":tag_y,\"tx\":target_x,\"ty\":target_y,\"color\":\"mint|gold|pink|blue\"}, "
+    "{\"kind\":\"box\",\"x\":left,\"y\":top,\"w\":width,\"h\":height,\"color\":\"mint|gold|pink|blue\"}, "
+    "{\"kind\":\"stroke\",\"points\":[[x1,y1],[x2,y2],...],\"color\":\"mint|gold|pink|blue\"}. "
+    "Place label tags slightly away from the target so the arrow points cleanly to (tx,ty) without covering it. "
+    "Use concise UPPERCASE text for tags (e.g. 'CABIN', 'RIDGE', 'SAVE'). Output valid JSON only."
+)
+OVERLAY_COLORS = {"mint", "gold", "pink", "blue", "white"}
+CLEAR_OVERLAY_RE = re.compile(
+    r"^(?:clear|erase|remove|hide)\s+(?:all\s+)?(?:the\s+)?(?:overlay|drawings?|annotations?|highlights?|markings?|circles?|screen\s+drawings?)(?:\s+(?:on|from)\s+(?:the\s+)?screen)?$"
+)
+DRAW_OVERLAY_RE = re.compile(
+    r"^(?:circle|highlight|underline|annotate|outline|point\s+(?:out|to)|put\s+a\s+(?:circle|box|label|arrow)|"
+    r"draw\s+(?:a\s+)?(?:circle|box|arrow|line|stroke|label|callout|ring|around|on\s+(?:the\s+)?(?:screen|overlay)))\b"
+)
+APP_DRAW_RE = re.compile(r"\b(?:in|inside|on)\s+(?:paint|mspaint|inkscape|excalidraw|figma|photoshop|gimp|krita|whiteboard|canva)\b")
 
 
 class Stopped(Exception):
@@ -73,35 +145,200 @@ class Agent:
 
     def __init__(self, key, screen, emit, stopped=lambda: False, *, client=None,
                  post=None, environment="desktop", mode="fast", max_turns=30,
-                 confirm=None, labels=None, threshold=0.9, decide_post=None):
+                 confirm=None, labels=None, threshold=0.85, decide_post=None, gen_post=None):
         self.key, self.screen, self.emit, self.stopped = key, screen, emit, stopped
         self.labels, self.threshold = labels, threshold
         self._decide_post = decide_post
+        self._gen_post = gen_post
         self.environment, self.max_turns = environment, max_turns
+        self.mode = mode
         self.model, self.thinking = MODELS[mode]
+        self.capture_opts = CAPTURE.get(mode, (960, 55))
         self.confirm = confirm or (lambda explanation: False)
-        self.client = client or httpx.Client(http2=True, timeout=60)
+        self.client = client or httpx.Client(http2=True, timeout=httpx.Timeout(45.0, connect=15.0))
         self._post = post
+
+    def _http_post(self, url, payload, label):
+        last_err = None
+        for attempt in range(3):
+            self.check()
+            try:
+                r = self.client.post(url, json=payload, headers={"x-goog-api-key": self.key})
+            except (httpx.TimeoutException, httpx.TransportError) as err:
+                last_err = err
+                if attempt < 2:
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                raise ValueError(f"Network error ({label}): {err}") from None
+            if r.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+                time.sleep(0.6 * (attempt + 1))
+                continue
+            if not r.is_success:
+                try:
+                    msg = r.json()["error"]["message"]
+                except Exception:  # noqa: BLE001
+                    msg = r.text[:200]
+                raise ValueError(f"Gemini HTTP {r.status_code}: {msg}")
+            return r.json()
+        raise ValueError(f"Network error ({label}): {last_err}")
 
     def post(self, body):
         if self._post:
             return self._post(body)
-        r = self.client.post(API, json=body, headers={"x-goog-api-key": self.key})
-        if not r.is_success:
-            try:
-                msg = r.json()["error"]["message"]
-            except Exception:  # noqa: BLE001
-                msg = r.text[:200]
-            raise ValueError(f"Gemini HTTP {r.status_code}: {msg}")
-        return r.json()
+        return self._http_post(API, body, "interactions")
 
     def decide_post(self, endpoint, payload):
         if self._decide_post:
             return self._decide_post(endpoint, payload)
-        r = self.client.post(BASE + endpoint, json=payload, headers={"x-goog-api-key": self.key})
-        if not r.is_success:
-            raise ValueError(f"{endpoint} returned HTTP {r.status_code}")
-        return r.json()
+        return self._http_post(BASE + endpoint, payload, endpoint)
+
+    def gen_post(self, model, payload):
+        endpoint = f"v1beta/models/{model}:generateContent"
+        if self._gen_post:
+            return self._gen_post(endpoint, payload)
+        return self._http_post(BASE + endpoint, payload, endpoint)
+
+    @staticmethod
+    def _pick_color(text):
+        low = text.lower()
+        for name, alias in (("gold", ("gold", "yellow", "amber")),
+                            ("pink", ("pink", "red", "rose", "magenta")),
+                            ("blue", ("blue", "cyan", "sky")),
+                            ("white", ("white",))):
+            if any(a in low for a in alias):
+                return name
+        return "mint"
+
+    @staticmethod
+    def _scale_shapes(raw_shapes, width, height):
+        out = []
+        sx = lambda v: max(0, min(width - 1, round(float(v) / 1000 * width)))
+        sy = lambda v: max(0, min(height - 1, round(float(v) / 1000 * height)))
+        for s in (raw_shapes or [])[:8]:
+            if not isinstance(s, dict):
+                continue
+            kind = str(s.get("kind", "")).lower()
+            color = str(s.get("color", "mint")).lower()
+            if color not in OVERLAY_COLORS:
+                color = "mint"
+            try:
+                if kind == "circle":
+                    rx = max(14, round(float(s.get("rx", 60)) / 1000 * width))
+                    ry = max(14, round(float(s.get("ry", s.get("rx", 60))) / 1000 * height))
+                    out.append({"kind": "circle", "x": sx(s["x"]), "y": sy(s["y"]),
+                                "rx": rx, "ry": ry, "color": color})
+                elif kind == "box":
+                    bw = max(16, round(float(s["w"]) / 1000 * width))
+                    bh = max(16, round(float(s["h"]) / 1000 * height))
+                    out.append({"kind": "box", "x": sx(s["x"]), "y": sy(s["y"]),
+                                "w": bw, "h": bh, "color": color})
+                elif kind == "label":
+                    txt = " ".join(str(s.get("text", "")).split())[:42]
+                    if not txt:
+                        continue
+                    tx = sx(s.get("tx", s["x"]))
+                    ty = sy(s.get("ty", s["y"]))
+                    out.append({"kind": "label", "text": txt, "x": sx(s["x"]), "y": sy(s["y"]),
+                                "tx": tx, "ty": ty, "color": color})
+                elif kind == "stroke":
+                    pts = [[sx(p[0]), sy(p[1])] for p in (s.get("points") or [])
+                           if isinstance(p, (list, tuple)) and len(p) >= 2]
+                    if len(pts) >= 2:
+                        out.append({"kind": "stroke", "points": pts[:64], "color": color})
+            except (KeyError, TypeError, ValueError):
+                continue
+        return out
+
+    def draw_overlay(self, request):
+        """Draw glowing Relay Studio annotations on the transparent screen overlay."""
+        start = time.perf_counter()
+        self.emit({"type": "start", "goal": request})
+        low = " ".join(request.strip().split()).lower().rstrip(".!?")
+        if CLEAR_OVERLAY_RE.fullmatch(low):
+            self.emit({"type": "overlay", "op": "clear"})
+            total = round((time.perf_counter() - start) * 1000)
+            self.emit({"type": "done", "text": "Cleared overlay.", "ms": total, "turns": 0, "fast": 1})
+            return "Cleared overlay."
+
+        w, h = self.screen.size()
+        color = self._pick_color(request)
+        # Fast path: if the request targets a labeled UI control or taskbar button, skip screenshots!
+        if self.labels:
+            buttons = self.labels(self.monitor())
+            if buttons:
+                options = {f"button{i}": f"Highlight {row[0]}" for i, row in enumerate(buttons)}
+                try:
+                    answers = self.decide_post("v1beta/decisions", {
+                        "model": "gemini-decision-1",
+                        "input": f"Overlay draw request: {request}. Visible controls: {list(options.values())}",
+                        "questions": {
+                            "target": {
+                                "type": "choice",
+                                "instructions": "Pick the exact control to circle/label, or 'visual' if the request refers to an image, photo, chart, or non-button region.",
+                                "criteria": {**options, "visual": "Not a labeled UI button; needs vision"},
+                            },
+                            "clear": {
+                                "type": "noul",
+                                "instructions": "Does exactly one visible UI control clearly match what the user wants highlighted?",
+                            },
+                        },
+                    }).get("answers", {})
+                    choice, clear = answers.get("target", {}), answers.get("clear", {})
+                    code = choice.get("choice")
+                    scores = [choice.get("confidence"), clear.get("noul"),
+                              choice.get("probabilities", {}).get(code)]
+                    if (
+                        choice.get("type") == "choice"
+                        and clear.get("type") == "noul"
+                        and code in options
+                        and all(type(v) in (float, int) and self.threshold <= v <= 1 for v in scores)
+                    ):
+                        label, bx, by, bw, bh = buttons[int(code[6:])]
+                        cx, cy = int(bx + bw / 2), int(by + bh / 2)
+                        rx, ry = max(24, int(bw / 2) + 14), max(20, int(bh / 2) + 12)
+                        tag_y = max(36, by - 72) if by > 110 else min(h - 70, by + bh + 44)
+                        tag_x = max(24, min(w - 220, cx - 70))
+                        tag_txt = label.replace("Taskbar: ", "").upper()[:26]
+                        shapes = [
+                            {"kind": "circle", "x": cx, "y": cy, "rx": rx, "ry": ry, "color": color},
+                            {"kind": "label", "text": tag_txt, "x": tag_x, "y": tag_y,
+                             "tx": cx, "ty": by if by > 110 else by + bh, "color": color},
+                        ]
+                        ms = round((time.perf_counter() - start) * 1000)
+                        self.emit({"type": "overlay", "op": "draw", "clear": False,
+                                   "shapes": shapes, "route": "Decisions", "ms": ms})
+                        text = f"Highlighted {label}."
+                        self.emit({"type": "done", "text": text, "ms": ms, "turns": 0, "fast": 1})
+                        return text
+                except (ValueError, KeyError, TypeError, AttributeError, httpx.HTTPError):
+                    pass
+
+        # Visual fallback: 1 light screenshot -> Gemini returns Relay Studio shapes in 0..1000 coords.
+        self.check()
+        shot = self.image()
+        res = self.gen_post(self.model, {
+            "contents": [{"parts": [
+                {"text": f"{OVERLAY_PROMPT}\nUser request: {request}"},
+                {"inlineData": {"mimeType": "image/jpeg", "data": shot["data"]}},
+            ]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+        })
+        parts = res.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        raw_txt = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+        if raw_txt.startswith("```"):
+            raw_txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_txt, flags=re.S).strip()
+        parsed = json.loads(raw_txt or "{}")
+        shapes = self._scale_shapes(parsed.get("shapes"), w, h)
+        clear_first = bool(parsed.get("clear"))
+        ms = round((time.perf_counter() - start) * 1000)
+        if clear_first and not shapes:
+            self.emit({"type": "overlay", "op": "clear"})
+        elif shapes:
+            self.emit({"type": "overlay", "op": "draw", "clear": clear_first,
+                       "shapes": shapes, "route": "Vision", "ms": ms})
+        reply = str(parsed.get("reply") or ("Drew on the screen." if shapes else "Nothing matched on screen.")).strip()
+        self.emit({"type": "done", "text": reply, "ms": ms, "turns": 1})
+        return reply
 
     def monitor(self):
         w, h = self.screen.size()
@@ -117,8 +354,93 @@ class Agent:
         yes = answers.get("done", {}).get("noul")
         return type(yes) in (int, float) and yes >= self.threshold
 
+    def instant_local(self, goal):
+        """Zero-network fast path for direct 'open <app/url>' commands on real desktop."""
+        if not hasattr(self.screen, "_open_app"):
+            return None
+        g = " ".join(goal.strip().split())
+        low = g.lower().rstrip(".!?")
+        m_url = re.fullmatch(r"(?:open|go to|visit|launch)\s+(https?://\S+)", low)
+        if m_url:
+            url = g.split()[-1].rstrip(".!?")
+            self.emit({"type": "action", "name": "navigate", "intent": f"Open {url}",
+                       "route": "Decisions", "ms": 1, "text": None})
+            self.screen.do("navigate", {"url": url}, {})
+            return f"Opened {url}."
+        m_site = re.fullmatch(r"(?:open|go to|visit|launch)\s+([a-z0-9-]+(?:\.[a-z]{2,})?)", low)
+        if m_site:
+            target = m_site.group(1)
+            if target in DIRECT_SITES:
+                url = DIRECT_SITES[target]
+                self.emit({"type": "action", "name": "navigate", "intent": f"Open {target}",
+                           "route": "Decisions", "ms": 1, "text": None})
+                self.screen.do("navigate", {"url": url}, {})
+                return f"Opened {target}."
+            if "." in target and not target.endswith(".exe"):
+                url = "https://" + target
+                self.emit({"type": "action", "name": "navigate", "intent": f"Open {target}",
+                           "route": "Decisions", "ms": 1, "text": None})
+                self.screen.do("navigate", {"url": url}, {})
+                return f"Opened {target}."
+        m_app = re.fullmatch(r"(?:open|launch|start)\s+(.+)", low)
+        if m_app and m_app.group(1) in DIRECT_APPS:
+            app_name = m_app.group(1)
+            self.emit({"type": "action", "name": "open_app", "intent": f"Open {app_name}",
+                       "route": "Decisions", "ms": 1, "text": None})
+            self.screen.do("open_app", {"app_name": app_name}, {})
+            return f"Opened {app_name}."
+        return None
+
+    def decide_step(self, goal, done, buttons):
+        """One-shot Decisions call: picks next click/shortcut AND whether it finishes the goal."""
+        options = {f"button{i}": f"Click {row[0]}" for i, row in enumerate(buttons)}
+        # Include instant desktop shortcuts only when running with live Decisions (not mocked button-only tests)
+        shortcut_opts = {k: v[2] for k, v in INSTANT_SHORTCUTS.items()}
+        criteria = {**options, **shortcut_opts, "done": "Goal is already complete", "other": "Need visual/typing fallback"}
+        answers = self.decide_post("v1beta/decisions", {
+            "model": "gemini-decision-1",
+            "input": f"Goal: {goal}. Already done: {done}. Visible controls: {list(options.values())}",
+            "questions": {
+                "next": {
+                    "type": "choice",
+                    "instructions": "Choose the single best next click or desktop shortcut to complete the goal.",
+                    "criteria": criteria,
+                },
+                "clear": {
+                    "type": "noul",
+                    "instructions": "Does exactly one option clearly match the next required step?",
+                },
+                "final": {
+                    "type": "noul",
+                    "instructions": "Will doing that chosen option completely finish the user's goal with no more steps left?",
+                },
+            },
+        }).get("answers", {})
+        choice, clear = answers.get("next", {}), answers.get("clear", {})
+        final_val = answers.get("final", {}).get("noul")
+        is_final = type(final_val) in (float, int) and final_val >= 0.82
+        code = choice.get("choice")
+        scores = [
+            choice.get("confidence"),
+            clear.get("noul"),
+            choice.get("probabilities", {}).get(code),
+        ]
+        if (
+            choice.get("type") != "choice"
+            or clear.get("type") != "noul"
+            or not all(type(v) in (float, int) and self.threshold <= v <= 1 for v in scores)
+        ):
+            return None, False
+        if code == "done":
+            return ("done", None), True
+        if code in options:
+            return ("button", buttons[int(code[6:])]), is_final
+        if code in INSTANT_SHORTCUTS:
+            return ("shortcut", code), is_final
+        return None, False
+
     def fast_clicks(self, goal):
-        """Codex's Decisions route on accessibility labels. Returns (clicked labels, finished)."""
+        """Codex's Decisions route on accessibility labels + taskbar + shortcuts. Returns (done, finished)."""
         done = []
         if not self.labels:
             return done, False
@@ -126,29 +448,43 @@ class Agent:
             self.check()
             start = time.perf_counter()
             buttons = self.labels(self.monitor())
-            point = None
-            if len(buttons) >= 2:
+            action, is_final = None, False
+            if buttons:
                 try:
-                    point = decide(self.decide_post, goal, {"picks": done, "buttons": buttons}, self.threshold)
+                    action, is_final = self.decide_step(goal, done, buttons)
                 except (ValueError, KeyError, TypeError, AttributeError, httpx.HTTPError):
-                    point = None
-            if point is None:
+                    action, is_final = None, False
+            if action is None:
                 try:
                     finished = bool(done) and self.complete(goal, done, buttons)
                 except (ValueError, KeyError, TypeError, AttributeError, httpx.HTTPError):
                     finished = False
                 return done, finished
-            x, y = point
-            label = next((b[0] for b in buttons if b[1] <= x < b[1] + b[3] and b[2] <= y < b[2] + b[4]), None)
-            if label is None or (done and label == done[-1]):
-                return done, False
-            px = {"x": int(x), "y": int(y)}
-            self.emit({"type": "action", "name": "click", "intent": f"Click {label}", "route": "Decisions",
-                       "ms": round((time.perf_counter() - start) * 1000), **px, "text": None})
-            self.check()
-            self.screen.do("click", {}, px)
-            done.append(label)
-            time.sleep(0.15)  # let the app redraw before reading labels again
+            kind, payload = action
+            if kind == "done":
+                return done, True
+            if kind == "button":
+                label, x, y, w, h = payload
+                if done and label == done[-1]:
+                    return done, False
+                px = {"x": int(x + w / 2), "y": int(y + h / 2)}
+                self.emit({"type": "action", "name": "click", "intent": f"Click {label}", "route": "Decisions",
+                           "ms": round((time.perf_counter() - start) * 1000), **px, "text": None})
+                self.check()
+                self.screen.do("click", {}, px)
+                done.append(label)
+            elif kind == "shortcut":
+                act_name, act_args, desc = INSTANT_SHORTCUTS[payload]
+                w, h = self.screen.size()
+                px = {"x": w // 2, "y": h // 2} if act_name == "scroll" else {}
+                self.emit({"type": "action", "name": act_name, "intent": desc, "route": "Decisions",
+                           "ms": round((time.perf_counter() - start) * 1000), **px, "text": None})
+                self.check()
+                self.screen.do(act_name, act_args, px)
+                done.append(desc)
+            if is_final:
+                return done, True
+            time.sleep(0.08)  # brief redraw settle before reading labels again
         return done, False
 
     def request(self, input_, previous=None):
@@ -169,13 +505,21 @@ class Agent:
             raise Stopped()
 
     def image(self):
+        try:
+            w, q = self.capture_opts
+            raw = self.screen.capture(width=w, quality=q)
+        except TypeError:
+            raw = self.screen.capture()
         return {"type": "image", "mime_type": "image/jpeg",
-                "data": base64.b64encode(self.screen.capture()).decode()}
+                "data": base64.b64encode(raw).decode()}
 
     def execute(self, call):
-        name, args = call.get("name"), dict(call.get("arguments") or {})
+        raw_name, args = call.get("name"), dict(call.get("arguments") or {})
+        name = ALIASES.get(raw_name, raw_name)
         if name not in ACTIONS:
-            raise ValueError(f"Unsupported action {name}")
+            raise ValueError(f"Unsupported action {raw_name}")
+        if raw_name == "wait_5_seconds" and "seconds" not in args:
+            args["seconds"] = 5
         result = {}
         decision = args.pop("safety_decision", None)
         if decision and decision.get("decision") == "require_confirmation":
@@ -187,9 +531,18 @@ class Agent:
         px = {}
         if name in POINT:
             px = {"x": scale(args["x"], w), "y": scale(args["y"], h)}
+        elif name == "scroll":
+            if "x" in args and "y" in args:
+                px = {"x": scale(args["x"], w), "y": scale(args["y"], h)}
+            else:
+                px = {"x": w // 2, "y": h // 2}
         elif name == "drag_and_drop":
-            px = {"x": scale(args["start_x"], w), "y": scale(args["start_y"], h),
-                  "x2": scale(args["end_x"], w), "y2": scale(args["end_y"], h)}
+            sx = args.get("start_x", args.get("x"))
+            sy = args.get("start_y", args.get("y"))
+            ex = args.get("end_x", args.get("destination_x"))
+            ey = args.get("end_y", args.get("destination_y"))
+            px = {"x": scale(sx, w), "y": scale(sy, h),
+                  "x2": scale(ex, w), "y2": scale(ey, h)}
         elif name == "type" and "x" in args and "y" in args:
             px = {"x": scale(args["x"], w), "y": scale(args["y"], h)}
         self.emit({"type": "action", "name": name, "intent": args.get("intent", ""), **px,
@@ -199,11 +552,19 @@ class Agent:
         return result
 
     def run(self, goal):
+        low = " ".join(goal.strip().split()).lower().rstrip(".!?")
+        if CLEAR_OVERLAY_RE.fullmatch(low) or (DRAW_OVERLAY_RE.match(low) and not APP_DRAW_RE.search(low)):
+            return self.draw_overlay(goal)
         start = time.perf_counter()
         self.emit({"type": "start", "goal": goal})
+        instant = self.instant_local(goal)
+        if instant:
+            total = round((time.perf_counter() - start) * 1000)
+            self.emit({"type": "done", "text": instant, "ms": total, "turns": 0, "fast": 1})
+            return instant
         done, finished = self.fast_clicks(goal)
         if finished:
-            text = f"Done: clicked {', '.join(done)}."
+            text = f"Done: {', '.join(done)}." if done else "Done."
             total = round((time.perf_counter() - start) * 1000)
             self.emit({"type": "done", "text": text, "ms": total, "turns": 0, "fast": len(done)})
             return text

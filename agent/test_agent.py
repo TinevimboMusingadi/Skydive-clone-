@@ -90,6 +90,25 @@ class AgentTests(TestCase):
         with self.assertRaises(ValueError):
             agent.run("x")
 
+    def test_action_aliases_and_optional_scroll_coords(self):
+        replies = [
+            {"id": "i1", "steps": [
+                call("click_at", "c1", x=200, y=400),
+                call("scroll_document", "c2", direction="down"),
+                call("key_combination", "c3", keys="ctrl+l"),
+                call("type_text_at", "c4", x=300, y=100, text="hello", clear_before_typing=True),
+            ]},
+            {"id": "i2", "steps": []},
+        ]
+        agent, screen, _, _ = self.make(replies)
+        agent.run("alias test")
+        self.assertEqual(screen.done, [
+            ("click", {"x": 200, "y": 200}),
+            ("scroll", {"x": 500, "y": 250}),
+            ("hotkey", {}),
+            ("type", {"x": 300, "y": 50}),
+        ])
+
 
 class DecisionsFastPath(TestCase):
     """Codex's decide() on accessibility labels, with Computer Use as fallback."""
@@ -143,3 +162,93 @@ class DecisionsFastPath(TestCase):
         self.assertEqual(picks, ["Tide", "Serif"])  # first by Decisions, second by Computer Use
         routes = [e.get("route") for e in events if e["type"] == "action"]
         self.assertEqual(routes, ["Decisions", None])
+
+    def test_one_shot_decisions_finishes_in_single_call(self):
+        screen, posts, events = FakeScreen(), [], []
+
+        def decide_post(endpoint, payload):
+            posts.append(endpoint)
+            return {"answers": {
+                "next": {"type": "choice", "choice": "button0", "confidence": 0.96,
+                         "probabilities": {"button0": 0.96}},
+                "clear": {"type": "noul", "noul": 0.98},
+                "final": {"type": "noul", "noul": 0.95},
+            }}
+
+        agent = Agent("k", screen, events.append,
+                      labels=lambda mon: [["Taskbar: Chrome", 100, 1030, 48, 48]],
+                      decide_post=decide_post)
+        agent.run("Open Chrome on the taskbar")
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(screen.done, [("click", {"x": 124, "y": 1054})])
+        self.assertEqual(events[-1]["type"], "done")
+        self.assertEqual(events[-1]["turns"], 0)
+
+    def test_decisions_instant_desktop_shortcut(self):
+        screen, posts, events = FakeScreen(), [], []
+
+        def decide_post(endpoint, payload):
+            posts.append(endpoint)
+            return {"answers": {
+                "next": {"type": "choice", "choice": "new_tab", "confidence": 0.95,
+                         "probabilities": {"new_tab": 0.95}},
+                "clear": {"type": "noul", "noul": 0.97},
+                "final": {"type": "noul", "noul": 0.96},
+            }}
+
+        agent = Agent("k", screen, events.append,
+                      labels=lambda mon: [["Home", 10, 10, 80, 30]],
+                      decide_post=decide_post)
+        agent.run("Open a new tab")
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(screen.done, [("hotkey", {})])
+        self.assertEqual(events[-1]["type"], "done")
+
+    def test_overlay_decisions_fast_path_skips_screenshots(self):
+        screen, events = FakeScreen(), []
+
+        def decide_post(endpoint, payload):
+            return {"answers": {
+                "target": {"type": "choice", "choice": "button0", "confidence": 0.96,
+                           "probabilities": {"button0": 0.96}},
+                "clear": {"type": "noul", "noul": 0.97},
+            }}
+
+        agent = Agent("k", screen, events.append,
+                      labels=lambda mon: [["Taskbar: Chrome", 200, 940, 48, 48]],
+                      decide_post=decide_post,
+                      gen_post=lambda ep, p: self.fail("should not use vision"))
+        agent.run("Circle Chrome on the taskbar in gold")
+        draw = [e for e in events if e.get("type") == "overlay"]
+        self.assertEqual(len(draw), 1)
+        self.assertEqual(draw[0]["op"], "draw")
+        self.assertEqual(draw[0]["route"], "Decisions")
+        self.assertEqual(draw[0]["shapes"][0]["color"], "gold")
+        self.assertEqual(draw[0]["shapes"][0]["x"], 224)
+
+    def test_overlay_vision_scales_shapes_and_clear_works(self):
+        import json
+        screen, events = FakeScreen(), []
+
+        def gen_post(endpoint, payload):
+            body = json.dumps({
+                "reply": "Circled the cabin.",
+                "clear": False,
+                "shapes": [
+                    {"kind": "circle", "x": 500, "y": 500, "rx": 100, "ry": 80, "color": "mint"},
+                    {"kind": "label", "text": "CABIN", "x": 300, "y": 250, "tx": 500, "ty": 450, "color": "mint"},
+                ],
+            })
+            return {"candidates": [{"content": {"parts": [{"text": body}]}}]}
+
+        agent = Agent("k", screen, events.append, gen_post=gen_post)
+        reply = agent.run("Circle the cabin")
+        self.assertEqual(reply, "Circled the cabin.")
+        draw = [e for e in events if e.get("type") == "overlay"]
+        self.assertEqual(len(draw), 1)
+        self.assertEqual(draw[0]["shapes"][0]["x"], 500)
+        self.assertEqual(draw[0]["shapes"][1]["text"], "CABIN")
+
+        events.clear()
+        agent.run("clear overlay")
+        self.assertTrue(any(e.get("type") == "overlay" and e.get("op") == "clear" for e in events))
