@@ -248,7 +248,7 @@ class DesktopScreen:
 
     def _open_app(self, app_name):
         if sys.platform == "darwin":
-            subprocess.Popen(["open", "-a", app_name])
+            subprocess.Popen(["open", "-a", app_name], stdin=subprocess.DEVNULL)
             return
         if sys.platform.startswith("linux"):
             import shutil
@@ -259,11 +259,11 @@ class DesktopScreen:
             for exe in LINUX_APPS.get(low, []) + [low, low.replace(" ", "-")]:
                 path = shutil.which(exe)
                 if path:
-                    subprocess.Popen([path], start_new_session=True,
+                    subprocess.Popen([path], start_new_session=True, cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     return
             if shutil.which("gtk-launch"):
-                subprocess.Popen(["gtk-launch", low], start_new_session=True)
+                subprocess.Popen(["gtk-launch", low], start_new_session=True, stdin=subprocess.DEVNULL)
             return
         if sys.platform == "win32":
             target = WIN_APPS.get(app_name.lower())
@@ -274,7 +274,7 @@ class DesktopScreen:
                 except OSError:
                     pass
             try:
-                subprocess.Popen(["cmd", "/c", "start", "", app_name],
+                subprocess.Popen(["cmd", "/c", "start", "", app_name], stdin=subprocess.DEVNULL,
                                  creationflags=subprocess.CREATE_NO_WINDOW)
             except OSError:
                 pass

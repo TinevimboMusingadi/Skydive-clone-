@@ -57,6 +57,7 @@ class Runner:
         self._cap_seq = 0
         self.thread = None
         self.screen = None
+        self.last = ("", 0.0, "")  # (goal, finished_at, text): Live sometimes repeats a call
         # Reuse one HTTP/2 pool across tasks to skip repeated TLS handshakes on slow links.
         self.client = httpx.Client(http2=True, timeout=httpx.Timeout(45.0, connect=15.0))
 
@@ -117,7 +118,18 @@ class Runner:
 
     def run(self, goal, mode="fast", done=None):
         """Start a desktop task. done(text) is called with the outcome (used by voice)."""
-        self._launch(lambda agent: agent.run(goal), mode, done)
+        key = " ".join(goal.lower().split()).rstrip(".!?")
+        prev, at, text = self.last
+        if key == prev and time.time() - at < 8 and not self.busy():
+            if done:  # the same request just finished: don't do it twice (two windows, two searches)
+                done(text)
+            return
+
+        def task(agent):
+            out = agent.run(goal)
+            self.last = (key, time.time(), out)
+            return out
+        self._launch(task, mode, done)
 
     def draw(self, request, mode="fast", done=None):
         """Draw annotations directly onto the transparent screen overlay."""

@@ -297,3 +297,41 @@ class ActionErrors(TestCase):
         agent.run("press a weird key")
         self.assertIn("Unknown key", bodies[1]["input"][0]["result"][0]["text"])
         self.assertEqual(events[-1]["type"], "done")
+
+
+class CompoundOpen(TestCase):
+    def test_open_then_task_opens_instantly_and_sends_only_the_rest(self):
+        screen, events, bodies = FakeScreen(), [], []
+        screen._open_app = lambda name: None
+        replies = [{"id": "i1", "steps": []}]
+        agent = Agent("k", screen, events.append, post=lambda b: (bodies.append(b), replies.pop(0))[1])
+        import core
+        core.time.sleep, real = (lambda s: None), core.time.sleep
+        try:
+            agent.run("Open the calculator and work out 128 times 46.")
+        finally:
+            core.time.sleep = real
+        self.assertEqual(screen.done[0][0], "open_app")
+        sent = bodies[0]["input"][0]["text"]
+        self.assertTrue(sent.startswith("Opened calculator."), sent)
+        self.assertIn("Work out 128 times 46", sent)
+
+
+class LaunchIsolation(TestCase):
+    def test_launched_apps_do_not_inherit_the_agent_stdin(self):
+        # An inherited stdin pipe made text editors read Electron's command stream and never open.
+        src = (Path(__file__).resolve().parent / "desktop.py").read_text()
+        for line in src.splitlines():
+            if "subprocess.Popen(" in line:
+                self.assertIn("stdin=subprocess.DEVNULL", line, line)
+
+
+class RepeatedVoiceCall(TestCase):
+    def test_same_goal_right_after_it_finished_is_not_run_again(self):
+        import relay_agent
+        runner = relay_agent.Runner.__new__(relay_agent.Runner)
+        runner.thread, runner.last = None, ("open the text editor", relay_agent.time.time(), "Opened text editor.")
+        launched, replies = [], []
+        runner._launch = lambda *a, **k: launched.append(a)
+        runner.run("Open the text editor.", done=replies.append)
+        self.assertEqual((launched, replies), ([], ["Opened text editor."]))

@@ -93,12 +93,16 @@ POINT = {"click", "double_click", "triple_click", "middle_click", "right_click",
 ACTIONS = POINT | {"scroll", "type", "drag_and_drop", "wait", "press_key", "key_down",
                    "key_up", "hotkey", "take_screenshot", "open_app",
                    "open_web_browser", "navigate", "go_back", "go_forward"}
+COMPOUND_RE = re.compile(r"((?:open|launch|start)\s+.+?)(?:,?\s+and(?:\s+then)?|,?\s+then|,)\s+(.+)", re.I)
+
 SYSTEM = (
     "You are Relay, a fast desktop agent. Act immediately with the fewest steps. "
     "Prefer keyboard shortcuts when they are faster than clicking. Return several "
     "actions in one turn when you are confident about the outcome. Never use wait "
     "unless something is visibly loading. As soon as the screenshot shows the goal "
-    "is complete, stop and reply with one short sentence describing what you did."
+    "is complete, stop and reply with one short sentence describing what you did. "
+    "To enter numbers or text in an app (a calculator, a form, a search box), focus it "
+    "and use type or press_key instead of clicking on-screen keypads one key at a time."
 )
 OVERLAY_PROMPT = (
     "You are Relay Studio, drawing clean glowing annotations on a transparent overlay on top of the user's screen. "
@@ -604,6 +608,14 @@ class Agent:
             total = round((time.perf_counter() - start) * 1000)
             self.emit({"type": "done", "text": instant, "ms": total, "turns": 0, "fast": 1})
             return instant
+        # "Open X and do Y": open X instantly, then let the model do only Y.
+        split = COMPOUND_RE.fullmatch(" ".join(goal.strip().split()))
+        if split:
+            opened = self.instant_local(split.group(1))
+            if opened:
+                self.check()
+                time.sleep(1.2)  # let the window appear before the first screenshot
+                goal = f"{opened} {split.group(2)[0].upper()}{split.group(2)[1:]}"
         # Race: while the Decisions route reads labels, the first Computer Use turn is
         # already in flight. If Decisions clicks nothing, its answer is used as-is.
         early = None
