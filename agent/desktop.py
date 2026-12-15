@@ -1,10 +1,37 @@
 """Real desktop I/O: mss screenshots and pynput mouse/keyboard (Windows, macOS, Linux)."""
 
+import os
+import subprocess
+import sys
 import time
+import webbrowser
 
 from PIL import Image
 
 from core import jpeg
+
+WIN_APPS = {
+    "notepad": "notepad.exe",
+    "calculator": "calc.exe",
+    "calc": "calc.exe",
+    "paint": "mspaint.exe",
+    "explorer": "explorer.exe",
+    "files": "explorer.exe",
+    "file explorer": "explorer.exe",
+    "cmd": "cmd.exe",
+    "command prompt": "cmd.exe",
+    "terminal": "wt.exe",
+    "powershell": "powershell.exe",
+    "chrome": "chrome.exe",
+    "google chrome": "chrome.exe",
+    "edge": "msedge.exe",
+    "microsoft edge": "msedge.exe",
+    "browser": "msedge.exe",
+    "settings": "ms-settings:",
+    "code": "code",
+    "vscode": "code",
+    "vs code": "code",
+}
 
 KEYS = {
     "enter": "enter", "return": "enter", "tab": "tab", "space": "space", "esc": "esc",
@@ -19,32 +46,51 @@ KEYS = {
 
 
 class DesktopScreen:
-    def __init__(self, monitor=1, before_capture=None, after_capture=None, settle=0.12):
+    def __init__(self, monitor=1, before_capture=None, after_capture=None, settle=0.05, host_capture=None):
         import mss
         from pynput import keyboard, mouse
 
-        self.sct = mss.mss()
-        self.mon = self.sct.monitors[monitor]
+        with mss.mss() as sct:
+            self.mon = dict(sct.monitors[monitor])
         self.mouse, self.kb = mouse.Controller(), keyboard.Controller()
         self.Button, self.Key = mouse.Button, keyboard.Key
         self.before, self.after, self.settle = before_capture, after_capture, settle
+        self.host_capture = host_capture
 
     def size(self):
         return self.mon["width"], self.mon["height"]
 
     def raw(self):
+        import mss
+        from PIL import ImageGrab
+
         if self.before:
             self.before()
         try:
-            shot = self.sct.grab(self.mon)
+            # Always create a fresh mss context on the calling thread (Windows GDI DCs are thread-bound).
+            try:
+                with mss.mss() as sct:
+                    shot = sct.grab(self.mon)
+                return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+            except Exception:  # noqa: BLE001 - fall back to ImageGrab if GDI CAPTUREBLT fails
+                bbox = (
+                    self.mon["left"],
+                    self.mon["top"],
+                    self.mon["left"] + self.mon["width"],
+                    self.mon["top"] + self.mon["height"],
+                )
+                return ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
         finally:
             if self.after:
                 self.after()
-        return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
 
-    def capture(self):
+    def capture(self, width=1280, quality=72):
         time.sleep(self.settle)  # let the UI react to the last action
-        return jpeg(self.raw())
+        if self.host_capture:
+            data = self.host_capture(width, quality)
+            if data:
+                return data
+        return jpeg(self.raw(), width=width, quality=quality)
 
     def key(self, name):
         n = str(name).strip()
@@ -79,30 +125,78 @@ class DesktopScreen:
                 time.sleep(0.01)
             self.mouse.release(B.left)
         elif name == "scroll":
-            self.at(px)
-            steps = max(1, int(args.get("magnitude_in_pixels", 300)) // 100)
+            if px:
+                self.at(px)
+            mag = args.get("magnitude_in_pixels", args.get("magnitude", 300))
+            steps = max(1, int(mag) // 100)
+            direction = str(args.get("direction", "down")).lower()
             dx, dy = {"up": (0, steps), "down": (0, -steps),
-                      "left": (-steps, 0), "right": (steps, 0)}[args.get("direction", "down")]
+                      "left": (-steps, 0), "right": (steps, 0)}.get(direction, (0, -steps))
             self.mouse.scroll(dx, dy)
         elif name == "type":
             if px:
                 self.at(px)
                 self.mouse.click(B.left)
+            if args.get("clear_before_typing"):
+                mod = self.Key.cmd if sys.platform == "darwin" else self.Key.ctrl
+                self.kb.press(mod)
+                self.kb.tap("a")
+                self.kb.release(mod)
+                self.kb.tap(self.Key.backspace)
             self.kb.type(str(args.get("text", "")))
             if args.get("press_enter"):
                 self.kb.tap(self.Key.enter)
         elif name == "press_key":
-            self.kb.tap(self.key(args["key"]))
+            raw_key = args.get("key") or args.get("keys") or ""
+            if isinstance(raw_key, str) and "+" in raw_key and len(raw_key) > 1:
+                self._combo(raw_key.split("+"))
+            else:
+                self.kb.tap(self.key(raw_key))
         elif name == "key_down":
             self.kb.press(self.key(args["key"]))
         elif name == "key_up":
             self.kb.release(self.key(args["key"]))
         elif name == "hotkey":
-            keys = [self.key(k) for k in args.get("keys", [])]
-            for k in keys:
-                self.kb.press(k)
-            for k in reversed(keys):
-                self.kb.release(k)
+            raw_keys = args.get("keys", [])
+            if isinstance(raw_keys, str):
+                raw_keys = [k.strip() for k in raw_keys.split("+") if k.strip()]
+            self._combo(raw_keys)
+        elif name == "go_back":
+            self._combo(["cmd", "["] if sys.platform == "darwin" else ["alt", "left"])
+        elif name == "go_forward":
+            self._combo(["cmd", "]"] if sys.platform == "darwin" else ["alt", "right"])
+        elif name == "open_web_browser":
+            webbrowser.open("https://www.google.com")
+        elif name == "navigate":
+            url = str(args.get("url", "")).strip()
+            if url.startswith(("https://", "http://")):
+                webbrowser.open(url)
+        elif name == "open_app":
+            app_name = str(args.get("app_name") or args.get("name") or args.get("app") or "").strip()
+            if app_name:
+                self._open_app(app_name)
         elif name == "wait":
             time.sleep(min(5, float(args.get("seconds", 1))))
-        # open_app and take_screenshot need no local action: a fresh screenshot follows.
+        # take_screenshot needs no local action: a fresh screenshot follows.
+
+    def _combo(self, raw_keys):
+        keys = [self.key(k) for k in raw_keys]
+        for k in keys:
+            self.kb.press(k)
+        for k in reversed(keys):
+            self.kb.release(k)
+
+    def _open_app(self, app_name):
+        if sys.platform == "win32":
+            target = WIN_APPS.get(app_name.lower())
+            if target:
+                try:
+                    os.startfile(target)
+                    return
+                except OSError:
+                    pass
+            try:
+                subprocess.Popen(["cmd", "/c", "start", "", app_name],
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
+            except OSError:
+                pass
