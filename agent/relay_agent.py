@@ -40,10 +40,17 @@ VOICE_PROMPT = (
 out_lock = threading.Lock()
 
 
+EVENT_LOG = os.environ.get("RELAY_EVENT_LOG")  # optional: append every event as JSON lines (debugging)
+
+
 def emit(event):
+    line = json.dumps(event) + "\n"
     with out_lock:
-        sys.stdout.write(json.dumps(event) + "\n")
+        sys.stdout.write(line)
         sys.stdout.flush()
+        if EVENT_LOG:
+            with open(EVENT_LOG, "a", encoding="utf-8") as log:
+                log.write(f'{{"at": {time.time():.2f}, "event": {line.rstrip()}}}\n')
 
 
 class Runner:

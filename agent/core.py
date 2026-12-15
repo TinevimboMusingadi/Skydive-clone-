@@ -615,7 +615,9 @@ class Agent:
             if opened:
                 self.check()
                 time.sleep(1.2)  # let the window appear before the first screenshot
-                goal = f"{opened} {split.group(2)[0].upper()}{split.group(2)[1:]}"
+                goal = (f"{opened} Its window is in front with keyboard focus: type into it directly "
+                        f"(for a calculator, type the expression such as 12*3 and press Enter) instead of "
+                        f"clicking its buttons. Task: {split.group(2)}")
         # Race: while the Decisions route reads labels, the first Computer Use turn is
         # already in flight. If Decisions clicks nothing, its answer is used as-is.
         early = None

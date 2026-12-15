@@ -314,7 +314,7 @@ class CompoundOpen(TestCase):
         self.assertEqual(screen.done[0][0], "open_app")
         sent = bodies[0]["input"][0]["text"]
         self.assertTrue(sent.startswith("Opened calculator."), sent)
-        self.assertIn("Work out 128 times 46", sent)
+        self.assertIn("Task: work out 128 times 46", sent)
 
 
 class LaunchIsolation(TestCase):
