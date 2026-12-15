@@ -169,7 +169,7 @@ function setRunning(on) {
   // While the agent drives the mouse, the bar must never swallow its clicks: it turns
   // click-through and dims (Esc / Ctrl+Shift+X still stop the run).
   bar?.setIgnoreMouseEvents(on, { forward: true });
-  bar?.setOpacity(on ? 0.6 : 1);
+  if (process.platform !== "linux") bar?.setOpacity(on ? 0.6 : 1);  // Linux compositors draw opacity as a black box
   if (on) {
     bar?.blur();
     showLayer();

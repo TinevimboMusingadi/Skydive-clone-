@@ -13,6 +13,9 @@ from core import jpeg
 
 WIN_APPS = {
     "notepad": "notepad.exe",
+    "text editor": "notepad.exe",
+    "editor": "notepad.exe",
+    "file manager": "explorer.exe",
     "calculator": "calc.exe",
     "calc": "calc.exe",
     "paint": "mspaint.exe",
@@ -34,6 +37,9 @@ WIN_APPS = {
     "vs code": "code",
 }
 
+BROWSERS = {"browser", "web browser", "chrome", "google chrome", "chromium", "firefox",
+            "edge", "microsoft edge", "the browser"}
+
 LINUX_APPS = {
     "terminal": ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"],
     "files": ["nautilus", "dolphin", "thunar", "pcmanfm"],
@@ -46,7 +52,10 @@ LINUX_APPS = {
     "edge": ["microsoft-edge"],
     "microsoft edge": ["microsoft-edge"],
     "code": ["code"], "vscode": ["code"], "vs code": ["code"],
-    "notepad": ["gedit", "gnome-text-editor", "kate", "mousepad"],
+    "notepad": ["gedit", "gnome-text-editor", "kate", "mousepad", "l3afpad", "leafpad"],
+    "text editor": ["gnome-text-editor", "gedit", "kate", "mousepad", "l3afpad", "leafpad"],
+    "editor": ["gnome-text-editor", "gedit", "kate", "mousepad", "l3afpad", "leafpad"],
+    "file manager": ["nautilus", "dolphin", "thunar", "pcmanfm"],
     "settings": ["gnome-control-center", "systemsettings"],
 }
 
@@ -58,6 +67,9 @@ KEYS = {
     "page_down": "page_down", "ctrl": "ctrl", "control": "ctrl", "shift": "shift",
     "alt": "alt", "option": "alt", "cmd": "cmd", "command": "cmd", "meta": "cmd",
     "win": "cmd", "super": "cmd", "capslock": "caps_lock", "insert": "insert",
+    "mod1": "alt", "mod4": "cmd", "windows": "cmd", "hyper": "cmd", "altgr": "alt_gr",
+    "iso_level3_shift": "alt_gr", "prior": "page_up", "next": "page_down", "pgup": "page_up",
+    "pgdn": "page_down", "ins": "insert", "printscreen": "print_screen", "print": "print_screen",
     **{f"f{i}": f"f{i}" for i in range(1, 13)},
 }
 
@@ -124,9 +136,20 @@ class DesktopScreen:
             return data
 
     def key(self, name):
+        """Model key names ("Control_L", "ctrl", "Page_Down", "a") -> pynput keys."""
         n = str(name).strip()
-        mapped = KEYS.get(n.lower())
-        return getattr(self.Key, mapped) if mapped else (n.lower() if len(n) == 1 else n)
+        if len(n) == 1:
+            return n.lower() if n.isalpha() else n
+        low = n.lower().replace("-", "_")
+        side = low.endswith(("_l", "_r"))
+        base = (low[:-2] if side else low).removeprefix("kp_")
+        mapped = KEYS.get(base) or KEYS.get(base.replace("_", "")) or base
+        if side and mapped in ("ctrl", "shift", "alt", "cmd"):
+            mapped += low[-2:]
+        key = getattr(self.Key, mapped, None) or getattr(self.Key, base, None)
+        if key is None:
+            raise ValueError(f"Unknown key {name!r}")
+        return key
 
     def at(self, px):
         self.mouse.position = (self.mon["left"] + px["x"], self.mon["top"] + px["y"])
@@ -230,6 +253,9 @@ class DesktopScreen:
         if sys.platform.startswith("linux"):
             import shutil
             low = app_name.lower()
+            if low in BROWSERS:  # the user's default browser, launched the way the desktop does it
+                self._browse("about:blank")
+                return
             for exe in LINUX_APPS.get(low, []) + [low, low.replace(" ", "-")]:
                 path = shutil.which(exe)
                 if path:

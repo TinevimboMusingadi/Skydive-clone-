@@ -283,3 +283,17 @@ class StuckDetection(TestCase):
         first_result = bodies[1]["input"][0]["result"][0]["text"]
         self.assertIn('"screen_changed": false', first_result)
         self.assertLessEqual(len(bodies), 5)
+
+
+class ActionErrors(TestCase):
+    def test_failed_action_is_reported_to_the_model_not_fatal(self):
+        screen, events, bodies = FakeScreen(), [], []
+
+        def do(name, args, px):
+            raise ValueError("Unknown key 'Hyper_Q'")
+        screen.do = do
+        replies = [{"id": "i1", "steps": [call("press_key", "c1", key="Hyper_Q")]}, {"id": "i2", "steps": []}]
+        agent = Agent("k", screen, events.append, post=lambda b: (bodies.append(b), replies.pop(0))[1])
+        agent.run("press a weird key")
+        self.assertIn("Unknown key", bodies[1]["input"][0]["result"][0]["text"])
+        self.assertEqual(events[-1]["type"], "done")

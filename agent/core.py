@@ -14,6 +14,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import quote_plus
 
 import httpx
 
@@ -25,7 +26,7 @@ API = BASE + "v1beta/interactions"
 MAX_FAST = 12
 STUCK_TURNS = 4  # consecutive turns with an unchanged screen before giving up  # Decisions clicks before handing over to Computer Use
 MODEL = "gemini-3.5-flash-lite"  # fastest computer-use model; FAST/SMART modes override
-MODELS = {"fast": ("gemini-3.5-flash-lite", "minimal"), "smart": ("gemini-4-hydrogen", "low")}
+MODELS = {"fast": ("gemini-3.5-flash-lite", "minimal"), "smart": ("gemini-4-hydrogen", "medium")}
 CAPTURE = {"fast": (1024, 60), "smart": (1280, 68)}  # light JPEGs; too small costs extra turns
 INSTANT_SHORTCUTS = {
     "scroll_down": ("scroll", {"direction": "down", "magnitude_in_pixels": 450}, "Scroll down"),
@@ -43,6 +44,8 @@ DIRECT_APPS = {
     "notepad", "calculator", "calc", "paint", "explorer", "file explorer", "files",
     "cmd", "command prompt", "terminal", "powershell", "chrome", "google chrome",
     "edge", "microsoft edge", "settings", "code", "vscode", "vs code",
+    "text editor", "the text editor", "editor", "file manager", "the file manager",
+    "the calculator", "the terminal",
 }
 DIRECT_SITES = {
     "youtube": "https://www.youtube.com",
@@ -56,6 +59,19 @@ DIRECT_SITES = {
     "twitter": "https://x.com",
     "whatsapp": "https://web.whatsapp.com",
 }
+SEARCH_URLS = {
+    "youtube": "https://www.youtube.com/results?search_query={}",
+    "google": "https://www.google.com/search?q={}",
+    "github": "https://github.com/search?q={}",
+    "wikipedia": "https://en.wikipedia.org/w/index.php?search={}",
+    "amazon": "https://www.amazon.com/s?k={}",
+    "reddit": "https://www.reddit.com/search/?q={}",
+}
+SEARCH_RES = [
+    re.compile(r"(?:open|go to|visit)\s+(?P<site>[a-z]+)(?:\.com)?\s+and\s+search\s+(?:it\s+)?(?:for\s+)?(?P<q>.+)"),
+    re.compile(r"search\s+(?P<site>[a-z]+)(?:\.com)?\s+for\s+(?P<q>.+)"),
+    re.compile(r"search\s+(?:for\s+)?(?P<q>.+?)\s+(?:on|in)\s+(?P<site>[a-z]+)(?:\.com)?"),
+]
 ALIASES = {
     "click_at": "click",
     "double_click_at": "double_click",
@@ -365,6 +381,16 @@ class Agent:
             return None
         g = " ".join(goal.strip().split())
         low = g.lower().rstrip(".!?")
+        for pattern in SEARCH_RES:
+            m = pattern.fullmatch(low)
+            if m and m.group("site") in SEARCH_URLS:
+                query = re.sub(r"^(?:the|a|an)\s+", "", m.group("q")).strip()
+                url = SEARCH_URLS[m.group("site")].format(quote_plus(query))
+                self.emit({"type": "action", "name": "navigate", "intent": f"Search {m.group('site')} for {query}",
+                           "route": "Decisions", "ms": 1, "text": None})
+                self.screen.do("navigate", {"url": url}, {})
+                site = {"youtube": "YouTube", "github": "GitHub"}.get(m.group("site"), m.group("site").capitalize())
+                return f"Searched {site} for {query}."
         m_url = re.fullmatch(r"(?:open|go to|visit|launch)\s+(https?://\S+)", low)
         if m_url:
             url = g.split()[-1].rstrip(".!?")
@@ -387,9 +413,10 @@ class Agent:
                            "route": "Decisions", "ms": 1, "text": None})
                 self.screen.do("navigate", {"url": url}, {})
                 return f"Opened {target}."
-        m_app = re.fullmatch(r"(?:open|launch|start)\s+(.+)", low)
-        if m_app and m_app.group(1) in DIRECT_APPS:
-            app_name = m_app.group(1)
+        m_app = re.fullmatch(r"(?:open|launch|start|run)\s+(.+?)(?:\s+(?:for me|please|now))?", low)
+        app_name = m_app and re.sub(r"^(?:up\s+)?(?:the|my)\s+|\s+(?:app|application|program)$|\s+(?:for me|please)$", "",
+                                    m_app.group(1)).strip()
+        if app_name and (app_name in DIRECT_APPS or "the " + app_name in DIRECT_APPS):
             self.emit({"type": "action", "name": "open_app", "intent": f"Open {app_name}",
                        "route": "Decisions", "ms": 1, "text": None})
             self.screen.do("open_app", {"app_name": app_name}, {})
@@ -558,7 +585,12 @@ class Agent:
         self.emit({"type": "action", "name": name, "intent": args.get("intent", ""), **px,
                    "text": args.get("text") if name == "type" else None})
         self.check()
-        self.screen.do(name, args, px)
+        try:
+            self.screen.do(name, args, px)
+        except Stopped:
+            raise
+        except Exception as err:  # noqa: BLE001 - let the model see the failure and adapt
+            result["error"] = f"{name} failed: {err}"
         return result
 
     def run(self, goal):
