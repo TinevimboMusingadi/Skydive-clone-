@@ -1,4 +1,5 @@
 import json
+import os
 import queue
 import threading
 import uuid
@@ -11,6 +12,7 @@ from pathlib import Path
 import runner
 import targets
 
+STATIC = targets.ROOT / "static"
 lock = threading.Lock()
 jobs = queue.Queue()
 active = {}
@@ -30,13 +32,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/config":
             return self.send(
-                json.dumps({"tasks": targets.TASKS, "live": bool(runner.KEY)}).encode(),
+                json.dumps(
+                    {
+                        "tasks": targets.TASKS,
+                        "live": bool(runner.KEY),
+                        "desktop": targets.DESKTOP_SUPPORTED,
+                    }
+                ).encode(),
                 "application/json",
             )
         if self.path in ("/", "/browser.png", "/desktop.png"):
             return self.send(
-                Path(
-                    "static" + ("/index.html" if self.path == "/" else self.path)
+                (
+                    STATIC / ("index.html" if self.path == "/" else self.path[1:])
                 ).read_bytes(),
                 "text/html; charset=utf-8" if self.path == "/" else "image/png",
             )
@@ -64,6 +72,7 @@ class Handler(BaseHTTPRequestHandler):
             if (
                 self.path != "/run"
                 or env not in ("browser", "desktop")
+                or (env == "desktop" and not targets.DESKTOP_SUPPORTED)
                 or mode not in ("Hybrid", "Computer Use")
                 or not 0.5 <= threshold <= 0.99
             ):
@@ -109,7 +118,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("0.0.0.0", 3000), Handler)
+    # Loopback by default. Set RELAY_HOST=0.0.0.0 for private cloud previews.
+    host = os.getenv("RELAY_HOST", "127.0.0.1")
+    server = ThreadingHTTPServer((host, int(os.getenv("RELAY_PORT", "3000"))), Handler)
+    print(f"Relay listening on http://{host}:{server.server_port}", flush=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # Tk must create and destroy its windows on the same persistent thread.
     while True:

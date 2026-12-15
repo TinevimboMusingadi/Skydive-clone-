@@ -13,9 +13,23 @@ python -m playwright install chromium
 xvfb-run -a python server.py
 ```
 
-Visit http://localhost:3000. The server binds all interfaces for private Cloud previews. Keep it behind private access. There is no application login and anyone with access can spend configured API quota. Always start with a dedicated virtual display. Desktop captures the top left 960 × 560 pixels of that display.
+Visit http://localhost:3000. The server now binds 127.0.0.1 by default. For private cloud previews set RELAY_HOST=0.0.0.0 and keep it behind private access. There is no application login and anyone with access can spend configured API quota. Always start with a dedicated virtual display. Desktop captures the top left 960 × 560 pixels of that display.
 
 Without a key, Scripted mode clicks the known targets with a 450 ms pause per step to make the transitions visible. For live runs configure GEMINI_API_KEY in the server environment before startup. Never put it in the page, repository or chat. COMPUTER_MODEL defaults to gemini-4-hydrogen. Both Google endpoints must be available to the project. Live runs transmit task text and labels to Google and Computer Use also receives screenshots. No external navigation, keyboard input or general desktop control is implemented.
+
+## Desktop app
+
+`desktop/` wraps the dashboard in a frameless, always-on-top Electron window with a liquid-glass UI. Drag it by the header. The pin button toggles always-on-top. Windows 11 uses acrylic and macOS uses vibrancy to blur whatever is behind the window. Linux draws the glass over its own gradient.
+
+```sh
+cd desktop
+npm install
+npm start   # runs ../server.py; set RELAY_PYTHON to choose the interpreter
+```
+
+The app starts the server on a random loopback port and stops it on quit. The browser target uses system Chromium, then Edge or Chrome, then Playwright's own Chromium. The Tk desktop target needs a dedicated X display, so the app hides it unless you start it on Linux with `RELAY_DESKTOP=1` inside `xvfb-run`.
+
+Installers for Windows (NSIS and portable .exe), macOS (.dmg) and Linux (AppImage) come from the **Desktop builds** workflow. Run it from the Actions tab or push a `v*` tag. It freezes `server.py` with PyInstaller and packages it with electron-builder. The builds are unsigned, so Windows SmartScreen and macOS Gatekeeper will warn on first launch.
 
 ## Compare strategies
 

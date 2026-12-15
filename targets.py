@@ -1,11 +1,32 @@
 import gc
 import io
+import os
 import shutil
+import sys
 from contextlib import contextmanager
+from pathlib import Path
 
 from PIL import ImageGrab
 
 WIDTH, HEIGHT = 960, 560
+# Works from source and from a PyInstaller bundle.
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+# The Tk studio is captured from a dedicated X display, so it is Linux-only.
+# RELAY_DESKTOP=0 hides it (the desktop app does this unless you opt in).
+DESKTOP_SUPPORTED = sys.platform.startswith("linux") and os.getenv("RELAY_DESKTOP", "1") != "0"
+
+
+def launch_chromium(p):
+    """System Chromium, then Edge/Chrome (always present on Windows/macOS), then Playwright's own."""
+    path = shutil.which("chromium") or shutil.which("chromium-browser")
+    if path:
+        return p.chromium.launch(executable_path=path)
+    for channel in ("msedge", "chrome"):
+        try:
+            return p.chromium.launch(channel=channel)
+        except Exception:  # noqa: BLE001 - try the next browser
+            pass
+    return p.chromium.launch()
 STAGES = [
     ("Choose artwork", ["Orbit", "Bloom", "Tide"]),
     ("Choose a typeface", ["Serif", "Mono", "Sans"]),
@@ -23,13 +44,13 @@ def browser():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=shutil.which("chromium"))
+        b = launch_chromium(p)
         try:
             page = b.new_page(viewport={"width": WIDTH, "height": HEIGHT})
             page.route(
                 "**/*",
                 lambda route: (
-                    route.fulfill(path="static/forma.html")
+                    route.fulfill(path=str(ROOT / "static" / "forma.html"))
                     if route.request.url == "https://forma.test/"
                     else route.abort()
                 ),
