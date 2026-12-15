@@ -12,6 +12,7 @@ import json
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -24,7 +25,7 @@ API = BASE + "v1beta/interactions"
 MAX_FAST = 12  # Decisions clicks before handing over to Computer Use
 MODEL = "gemini-3.5-flash-lite"  # fastest computer-use model; FAST/SMART modes override
 MODELS = {"fast": ("gemini-3.5-flash-lite", "minimal"), "smart": ("gemini-4-hydrogen", "low")}
-CAPTURE = {"fast": (800, 48), "smart": (1280, 68)}  # ultra-light ~30 KB JPEGs in fast mode
+CAPTURE = {"fast": (1024, 60), "smart": (1280, 68)}  # light JPEGs; too small costs extra turns
 INSTANT_SHORTCUTS = {
     "scroll_down": ("scroll", {"direction": "down", "magnitude_in_pixels": 450}, "Scroll down"),
     "scroll_up": ("scroll", {"direction": "up", "magnitude_in_pixels": 450}, "Scroll up"),
@@ -145,11 +146,12 @@ class Agent:
 
     def __init__(self, key, screen, emit, stopped=lambda: False, *, client=None,
                  post=None, environment="desktop", mode="fast", max_turns=30,
-                 confirm=None, labels=None, threshold=0.85, decide_post=None, gen_post=None):
+                 confirm=None, labels=None, threshold=0.85, decide_post=None, gen_post=None, speculate=False):
         self.key, self.screen, self.emit, self.stopped = key, screen, emit, stopped
         self.labels, self.threshold = labels, threshold
         self._decide_post = decide_post
         self._gen_post = gen_post
+        self.speculate = speculate
         self.environment, self.max_turns = environment, max_turns
         self.mode = mode
         self.model, self.thinking = MODELS[mode]
@@ -504,12 +506,16 @@ class Agent:
         if self.stopped():
             raise Stopped()
 
+    last_capture_ms = 0
+
     def image(self):
+        t = time.perf_counter()
         try:
             w, q = self.capture_opts
             raw = self.screen.capture(width=w, quality=q)
         except TypeError:
             raw = self.screen.capture()
+        self.last_capture_ms = round((time.perf_counter() - t) * 1000)
         return {"type": "image", "mime_type": "image/jpeg",
                 "data": base64.b64encode(raw).decode()}
 
@@ -562,6 +568,12 @@ class Agent:
             total = round((time.perf_counter() - start) * 1000)
             self.emit({"type": "done", "text": instant, "ms": total, "turns": 0, "fast": 1})
             return instant
+        # Race: while the Decisions route reads labels, the first Computer Use turn is
+        # already in flight. If Decisions clicks nothing, its answer is used as-is.
+        early = None
+        if self.speculate and self.labels:
+            first = [{"type": "text", "text": goal}, self.image()]
+            early = ThreadPoolExecutor(1).submit(self.request, first)
         done, finished = self.fast_clicks(goal)
         if finished:
             text = f"Done: {', '.join(done)}." if done else "Done."
@@ -572,7 +584,16 @@ class Agent:
         if done:
             prompt += (f"\nAlready done by a faster route: clicked {', '.join(done)}. "
                        "Check the screen and finish whatever is left.")
-        interaction = self.request([{"type": "text", "text": prompt}, self.image()])
+        interaction = None
+        if early is not None and not done:
+            try:
+                interaction = early.result()
+            except Stopped:
+                raise
+            except Exception:  # noqa: BLE001 - retry below without the race
+                interaction = None
+        if interaction is None:
+            interaction = self.request([{"type": "text", "text": prompt}, self.image()])
         turns = 0
         while True:
             self.check()
@@ -599,4 +620,5 @@ class Agent:
                                 "call_id": call["id"], "result": content})
             t = time.perf_counter()
             interaction = self.request(payload, interaction["id"])
-            self.emit({"type": "turn", "n": turns, "model_ms": round((time.perf_counter() - t) * 1000)})
+            self.emit({"type": "turn", "n": turns, "model_ms": round((time.perf_counter() - t) * 1000),
+                       "capture_ms": self.last_capture_ms})

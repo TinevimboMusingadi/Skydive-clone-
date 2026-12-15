@@ -42,7 +42,17 @@ const account = () => loadJSON("account.json", {});
 const signedIn = () => process.env.RELAY_SKIP_LOGIN === "1" || Boolean(readSecret("session.bin"));
 
 // ---------- agent sidecar ----------
+// Windows builds ship the official Python runtime plus Relay's scripts instead of
+// frozen binaries (resources/py and resources/relay).
+function bundled(script) {
+  const py = path.join(process.resourcesPath, "py", "python.exe");
+  return app.isPackaged && fs.existsSync(py)
+    ? [py, ["-E", "-s", path.join(process.resourcesPath, "relay", script)]] : null;
+}
+
 function agentCommand() {
+  const win = bundled(path.join("agent", "relay_agent.py"));
+  if (win) return win;
   if (app.isPackaged) {
     const exe = process.platform === "win32" ? "relay-agent.exe" : "relay-agent";
     return [path.join(process.resourcesPath, "agent", exe), []];
@@ -232,7 +242,8 @@ function createLayer() {
   layer.setAlwaysOnTop(true, "screen-saver");
   // Never set contentProtection on Windows: DWM WDA_MONITOR turns the fullscreen overlay into a
   // solid black rectangle in mss/BitBlt screenshots, blinding the agent.
-  if (process.platform === "darwin") layer.setContentProtection(true);
+  // Keeps the glow and ghost cursor out of the agent's own screenshots (macOS, Windows 10 2004+).
+  if (process.platform !== "linux") layer.setContentProtection(true);
   layer.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   layer.loadFile(path.join(__dirname, "screen.html"));
 }
@@ -248,12 +259,14 @@ async function openLab() {
     labPort = await freePort();
     const packaged = app.isPackaged;
     const exe = process.platform === "win32" ? "relay-server.exe" : "relay-server";
-    const cmd = packaged ? path.join(process.resourcesPath, "server", exe)
+    const win = bundled("server.py");
+    const cmd = win ? win[0] : packaged ? path.join(process.resourcesPath, "server", exe)
       : (process.env.RELAY_PYTHON || (process.platform === "win32" ? "python" : "python3"));
-    const args = packaged ? [] : [path.join(__dirname, "..", "server.py")];
+    const args = win ? win[1] : packaged ? [] : [path.join(__dirname, "..", "server.py")];
     const key = readSecret("gemini.bin") || process.env.GEMINI_API_KEY || "";
     labServer = spawn(cmd, args, {
       env: { ...process.env, GEMINI_API_KEY: key, RELAY_HOST: "127.0.0.1", RELAY_PORT: String(labPort), RELAY_DESKTOP: "0" },
+      cwd: win ? path.join(process.resourcesPath, "relay") : undefined,
       stdio: "ignore", windowsHide: true,
     });
     await waitFor(labPort);

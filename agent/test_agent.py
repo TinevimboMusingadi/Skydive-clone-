@@ -252,3 +252,18 @@ class DecisionsFastPath(TestCase):
         events.clear()
         agent.run("clear overlay")
         self.assertTrue(any(e.get("type") == "overlay" and e.get("op") == "clear" for e in events))
+
+
+class SpeculativeStart(TestCase):
+    def test_first_turn_is_reused_when_decisions_clicks_nothing(self):
+        screen, events, bodies = FakeScreen(), [], []
+
+        def post(body):
+            bodies.append(body)
+            return {"id": "i1", "steps": []}
+
+        agent = Agent("k", screen, events.append, post=post, speculate=True,
+                      labels=lambda mon: [], decide_post=lambda e, p: self.fail("no labels"))
+        agent.run("do something visual")
+        self.assertEqual(len(bodies), 1)  # the raced request was used, not repeated
+        self.assertEqual(events[-1]["type"], "done")

@@ -12,3 +12,4 @@ dock/node_modules/
 dock/dist/
 dock/output/
 dist-agent/
+app/dist-win/

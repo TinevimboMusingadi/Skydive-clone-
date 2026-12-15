@@ -85,12 +85,26 @@ class DesktopScreen:
                 self.after()
 
     def capture(self, width=1280, quality=72):
+        """mss in-process (~30 ms). Electron's desktopCapturer round trip costs 0.3-1 s a
+        shot on Windows, so it is only used when the local grab fails or comes back black."""
         time.sleep(self.settle)  # let the UI react to the last action
-        if self.host_capture:
+        if self.host_capture and getattr(self, "use_host", False):
             data = self.host_capture(width, quality)
             if data:
                 return data
-        return jpeg(self.raw(), width=width, quality=quality)
+        try:
+            image = self.raw()
+            if self.host_capture and max(image.convert("L").resize((32, 18)).getextrema()) < 8:
+                raise ValueError("black capture")
+            return jpeg(image, width=width, quality=quality)
+        except Exception:  # noqa: BLE001
+            if not self.host_capture:
+                raise
+            self.use_host = True
+            data = self.host_capture(width, quality)
+            if not data:
+                raise
+            return data
 
     def key(self, name):
         n = str(name).strip()

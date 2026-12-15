@@ -136,7 +136,7 @@ class Runner:
             try:
                 agent = Agent(KEY, self.make_screen(), emit, self.stop.is_set,
                               client=self.client, mode=mode, confirm=self.confirm,
-                              labels=self.make_labels())
+                              labels=self.make_labels(), speculate=True)
                 text = fn(agent)
             except Stopped:
                 text = "Stopped."
