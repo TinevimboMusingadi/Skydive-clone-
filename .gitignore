@@ -5,3 +5,7 @@ __pycache__/
 
 .ruff_cache/
 *.zip
+
+dock/node_modules/
+dock/dist/
+dock/output/

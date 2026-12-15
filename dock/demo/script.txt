@@ -1,0 +1,10 @@
+1|Hey Relay, can you sketch something for me in Excalidraw?|-
+2|Call the diagram Inside Relay. Put Listen in box one, Decide in box two, and Act in box three.|-
+3|Connect those three steps with arrows, please.|-
+4|Add a branch under Decide for when the request is unclear. Label it Ask me.|-
+5|Show me what you've done so far.|-
+6|Why would you ask me a question instead of acting?|-
+7|Change the last step to Act and verify. Give that box a green fill.|-
+8|Switch to text only, please.|-
+9|Add a short note under the diagram. Say, Speak only when needed.|-
+10|Save the drawing as an editable file, and show me the finished result.|-
