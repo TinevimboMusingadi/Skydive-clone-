@@ -345,3 +345,14 @@ class BrowserPrefix(TestCase):
         text = agent.run("Open a web browser and search Wikipedia for Linux.")
         self.assertEqual([name for name, _ in screen.done], ["navigate"])
         self.assertTrue(text.startswith("Searched Wikipedia for linux"), text)
+
+
+class DefaultAppName(TestCase):
+    def test_default_text_editor_opens_instantly(self):
+        screen, events = FakeScreen(), []
+        opened = []
+        screen._open_app = opened.append
+        screen.do = lambda name, args, px: opened.append(args.get("app_name"))
+        agent = Agent("k", screen, events.append, post=lambda b: self.fail("no model call expected"))
+        self.assertEqual(agent.run("Open the default text editor."), "Opened text editor.")
+        self.assertEqual(opened, ["text editor"])

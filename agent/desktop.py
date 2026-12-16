@@ -290,15 +290,19 @@ class DesktopScreen:
             if low in BROWSERS:  # the user's default browser, launched the way the desktop does it
                 self._browse("about:blank")
                 return
-            for exe in LINUX_APPS.get(low, []) + [low, low.replace(" ", "-")]:
+            # A named app that isn't installed (e.g. "gedit") falls back to its category's apps.
+            same_kind = [exe for apps in LINUX_APPS.values() if low in apps for exe in apps]
+            for exe in LINUX_APPS.get(low, []) + [low, low.replace(" ", "-")] + same_kind:
                 path = shutil.which(exe)
                 if path:
                     subprocess.Popen([path], start_new_session=True, cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     return
-            if shutil.which("gtk-launch"):
-                subprocess.Popen(["gtk-launch", low], start_new_session=True, stdin=subprocess.DEVNULL)
-            return
+            if shutil.which("gtk-launch") and subprocess.run(
+                    ["gtk-launch", low], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, timeout=5).returncode == 0:
+                return
+            raise ValueError(f"No app called '{app_name}' is installed. Try another name, e.g. 'text editor'.")
         if sys.platform == "win32":
             target = WIN_APPS.get(app_name.lower())
             if target:

@@ -420,7 +420,7 @@ class Agent:
                 self.screen.do("navigate", {"url": url}, {})
                 return f"Opened {target}."
         m_app = re.fullmatch(r"(?:open|launch|start|run)\s+(.+?)(?:\s+(?:for me|please|now))?", low)
-        app_name = m_app and re.sub(r"^(?:up\s+)?(?:the|my)\s+|\s+(?:app|application|program)$|\s+(?:for me|please)$", "",
+        app_name = m_app and re.sub(r"^(?:up\s+)?(?:(?:the|my|a)\s+)?(?:default\s+|system\s+)?|\s+(?:app|application|program)$|\s+(?:for me|please)$", "",
                                     m_app.group(1)).strip()
         if app_name and (app_name in DIRECT_APPS or "the " + app_name in DIRECT_APPS):
             self.emit({"type": "action", "name": "open_app", "intent": f"Open {app_name}",
