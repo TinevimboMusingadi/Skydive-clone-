@@ -335,3 +335,13 @@ class RepeatedVoiceCall(TestCase):
         runner._launch = lambda *a, **k: launched.append(a)
         runner.run("Open the text editor.", done=replies.append)
         self.assertEqual((launched, replies), ([], ["Opened text editor."]))
+
+
+class BrowserPrefix(TestCase):
+    def test_open_a_browser_and_search_site_uses_the_instant_route(self):
+        screen, events = FakeScreen(), []
+        screen._open_app = lambda name: None
+        agent = Agent("k", screen, events.append, post=lambda b: self.fail("no model call expected"))
+        text = agent.run("Open a web browser and search Wikipedia for Linux.")
+        self.assertEqual([name for name, _ in screen.done], ["navigate"])
+        self.assertTrue(text.startswith("Searched Wikipedia for linux"), text)
