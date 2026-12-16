@@ -356,3 +356,11 @@ class DefaultAppName(TestCase):
         agent = Agent("k", screen, events.append, post=lambda b: self.fail("no model call expected"))
         self.assertEqual(agent.run("Open the default text editor."), "Opened text editor.")
         self.assertEqual(opened, ["text editor"])
+
+
+class BrowserSuffix(TestCase):
+    def test_open_site_in_the_web_browser_is_instant(self):
+        screen, events = FakeScreen(), []
+        screen._open_app = lambda name: None
+        agent = Agent("k", screen, events.append, post=lambda b: self.fail("no model call expected"))
+        self.assertEqual(agent.run("Open websudoku.com in the web browser."), "Opened websudoku.com.")

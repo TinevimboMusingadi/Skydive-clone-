@@ -387,6 +387,7 @@ class Agent:
         low = g.lower().rstrip(".!?")
         # Voice often adds "open a web browser and ..." in front of a site search.
         low = re.sub(r"^(?:open|launch|start)\s+(?:a|the|my)?\s*(?:web\s+)?browser\s*(?:,|and(?:\s+then)?|then)\s+", "", low)
+        low = re.sub(r"\s+(?:in|on|using|with)\s+(?:a|the|my)?\s*(?:web\s+)?browser$", "", low)
         for pattern in SEARCH_RES:
             m = pattern.fullmatch(low)
             if m and m.group("site") in SEARCH_URLS:
