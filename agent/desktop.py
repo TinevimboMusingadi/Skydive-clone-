@@ -197,7 +197,7 @@ class DesktopScreen:
                 self.kb.tap("a")
                 self.kb.release(mod)
                 self.kb.tap(self.Key.backspace)
-            self.kb.type(str(args.get("text", "")))
+            self._type(str(args.get("text", "")))
             if args.get("press_enter"):
                 self.kb.tap(self.Key.enter)
         elif name == "press_key":
@@ -245,6 +245,40 @@ class DesktopScreen:
         """webbrowser.open can block until the browser exits (e.g. a $BROWSER command line)."""
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
         time.sleep(0.3)
+
+    def _type(self, text):
+        """Type text. On X11 every character goes through XTest: pynput sends plain characters
+        with XSendEvent, which xterm and many other apps silently ignore."""
+        if not sys.platform.startswith("linux") or os.environ.get("WAYLAND_DISPLAY"):
+            self.kb.type(text)
+            return
+        try:
+            from Xlib import X, XK, display as xdisplay
+            from Xlib.ext import xtest
+        except ImportError:
+            self.kb.type(text)
+            return
+        if getattr(self, "_xd", None) is None:
+            self._xd = xdisplay.Display()
+        d = self._xd
+        shift = d.keysym_to_keycode(XK.XK_Shift_L)
+        named = {"\n": XK.XK_Return, "\t": XK.XK_Tab, "\b": XK.XK_BackSpace}
+        for ch in text:
+            sym = named.get(ch) or (ord(ch) if ord(ch) < 0x100 else 0x01000000 + ord(ch))
+            code = d.keysym_to_keycode(sym)
+            if not code:  # not on this keyboard layout: let pynput borrow a keycode
+                d.sync()
+                self.kb.type(ch)
+                continue
+            shifted = d.keycode_to_keysym(code, 0) != sym and d.keycode_to_keysym(code, 1) == sym
+            if shifted:
+                xtest.fake_input(d, X.KeyPress, shift)
+            xtest.fake_input(d, X.KeyPress, code)
+            xtest.fake_input(d, X.KeyRelease, code)
+            if shifted:
+                xtest.fake_input(d, X.KeyRelease, shift)
+            d.sync()
+            time.sleep(0.004)
 
     def _open_app(self, app_name):
         if sys.platform == "darwin":
